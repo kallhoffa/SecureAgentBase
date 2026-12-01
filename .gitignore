@@ -13,7 +13,6 @@ dist/
 
 # Firebase cache
 .firebase/
-public/
 
 # Firebase config
 
