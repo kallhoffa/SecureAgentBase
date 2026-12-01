@@ -13,6 +13,7 @@ for and when to reach for it instead of something else.
 | Understand the engineering approach | [../LIFECYCLE.md](../LIFECYCLE.md) — philosophy, CI/CD, rollback, feature flags |
 | Know the coding rules | [../AGENTS.md](../AGENTS.md) — conventions, guardrails, security rules |
 | Write or review public copy | [branding.md](./branding.md) — positioning, claim-to-evidence rules, banned phrases |
+| Submit the OAuth verification (issue #19) | [oauth-verification-submission.md](./oauth-verification-submission.md) — form answers, scope justifications, demo video script |
 
 ## By task
 
