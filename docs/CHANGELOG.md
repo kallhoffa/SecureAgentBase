@@ -3,6 +3,11 @@
 Chronological record of changes. Durable rules stay in `AGENTS.md`; this file
 captures outcomes, fixes and releases.
 
+## 2026-11-16
+
+- **Dependencies**: cleared 4 fresh advisories — cross-spawn 7.1.2 (critical command injection), react-router 8.5.3 (high; runtime dep, full suite re-run), glob 14.0.7, minimatch 11.0.10 via override (no in-range fix existed). npm audit back to 0.
+- **Docs**: added `docs/oauth-verification-submission.md` — the complete operator package for issue #19 (Verification Center answers, per-scope justifications grounded in the wizard's actual API calls, limited-use statement, demo video script).
+
 ## 2026-10-29 (v1.5.2 release, 5c40fa6)
 
 - **Release**: `v1.5.2` — staging gate, production deploy and npm publish all green. Production bundle verified to serve `LEGAL_URLS` from `secureagentbase.com`; npm registry at `1.5.2`.
