@@ -81,7 +81,15 @@ env vars; copy should say "credentials stay in your environment".
 | "No-code" / "without writing code" | Same — the audience writes and reviews code |
 | "CI enforces spec-first" | Not true yet; skills are procedural (see table above) |
 | "10x faster" / vague multipliers | Unverifiable; our pitch is trust, not speed hype |
-| Any capability without a repo artifact | Violates the claim-to-evidence rule |
+| "Locked-down" (about the provisioned stack) | Reads as a security guarantee; the product ships a hardening baseline, not a warranty — say "security-hardened" |
+| "Never ours" / absolute credential claims | The web wizard's OAuth tokens transit the browser; scope credential claims to what each path actually does |
+| "0 vulnerabilities" | Static scans report *findings*, not absence of vulnerabilities — mock or real, say "0 findings" |
+| Cage/containment absolutes ("Deterministic", "Inside the Cage") | Guardrails are automated checks and workflow controls, not a guaranteed security boundary; frame them as gates the code must pass |
+
+Legal-page rule: marketing claims must not promise more than the Terms
+disclaim — a homepage promise can read as an express warranty and undercut
+the AS-IS disclaimer. When a claim and the Terms disagree, soften the claim,
+never strengthen the promise.
 
 ## Change protocol
 

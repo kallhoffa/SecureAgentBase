@@ -18,12 +18,12 @@ describe('Terms', () => {
 
   it('renders the Acceptance section', () => {
     renderTerms();
-    expect(screen.getByRole('heading', { name: /acceptance of terms/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /acceptance of terms and eligibility/i })).toBeInTheDocument();
   });
 
   it('renders the Wizard and Google Cloud Access section', () => {
     renderTerms();
-    expect(screen.getByRole('heading', { name: /wizard and google cloud access/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /infrastructure wizard, cloud access, and billing/i })).toBeInTheDocument();
   });
 
   it('renders the governing law section', () => {

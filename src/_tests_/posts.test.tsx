@@ -39,7 +39,7 @@ describe('LandingPage', () => {
     );
     expect(screen.getByText(/@agent add stripe webhooks/i)).toBeInTheDocument();
     expect(screen.getByText(/spec drafted & validated/i)).toBeInTheDocument();
-    expect(screen.getByText(/0 vulnerabilities/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 findings/i)).toBeInTheDocument();
     expect(screen.getByText(/awaiting your approval/i)).toBeInTheDocument();
   });
 
@@ -59,7 +59,7 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Deterministic Guardrails')).toBeInTheDocument();
+    expect(screen.getByText('Automated Guardrails')).toBeInTheDocument();
     expect(screen.getByText('Sovereign BYO-Cloud')).toBeInTheDocument();
     expect(screen.getByText('Asynchronous Mobile Command')).toBeInTheDocument();
   });

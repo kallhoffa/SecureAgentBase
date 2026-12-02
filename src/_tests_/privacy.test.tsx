@@ -18,7 +18,7 @@ describe('Privacy', () => {
 
   it('renders the Limited Use section (Google API Services)', () => {
     renderPrivacy();
-    expect(screen.getByRole('heading', { name: /google api services limited use/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /google api services user data policy/i })).toBeInTheDocument();
   });
 
   it('renders the retention section', () => {
