@@ -29,6 +29,7 @@ today. If you cannot point at the artifact, the claim does not ship. Current inv
 |---|---|
 | Automated static security scans on every PR | `.github/workflows/security-scan.yml` — CodeQL, Semgrep, Trivy, Grep Guard, npm Audit |
 | Strict PR/test gates | Branch protection on `main` — 10 required checks; `.github/workflows/ci.yml` |
+| Agents never push straight to main | Machine-enforced: branch protection rejects direct pushes, admins included (2026-10-29) |
 | Spec-first agent workflow | `.opencode/skills/` shipped with every template repo (`to-spec`, `to-tickets`, `implement`, `code-review`) — procedural, **not** a CI-enforced gate; never claim "CI rejects PRs without specs" |
 | Validated, audited Firestore writes | `src/guardrails/` (`validate`, `safe-firestore`, rate limits) — enforced by the Grep Guard CI check |
 | Tested Firestore security rules | `firestore.rules` + `src/_tests_/firestore-rules.test.js` (40 tests) |
