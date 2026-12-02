@@ -10,19 +10,18 @@ const LandingPage: React.FC = () => {
       <div className="max-w-4xl mx-auto px-4 pt-10 pb-8 sm:py-16">
         <div className="text-center mb-8 sm:mb-10">
           <p className="text-xs font-semibold tracking-widest text-blue-600 uppercase mb-3">
-            Sovereign AI infrastructure • Zero lock-in
+            Discord-native AI workflow • Your cloud, zero lock-in
           </p>
           <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
             SecureAgentBase
           </h1>
           <h2 className="text-xl sm:text-3xl font-bold text-gray-900 mb-5 sm:mb-6">
-            AI Agents Write Fast Code and Terrible Architecture.
-            <br className="hidden sm:block" /> We Fix the Architecture.
+            Ship from your phone. Trust the pipeline, not the prompt.
           </h2>
           <p className="text-base sm:text-lg text-gray-600 mb-8 sm:mb-10 max-w-3xl mx-auto">
-            Provision a security-hardened GCP, Firebase, and GitHub Actions factory in one command.
-            Agents work through spec-first skills, security scans, and strict PR gates—commanded
-            from Discord.
+            Provision your own GCP, Firebase, and GitHub Actions software factory in one command.
+            Dispatch features from Discord while autonomous OpenCode agents write specs, run unit
+            and security-rules tests, and clear static scans before asking you to merge.
           </p>
 
           {/* Example dispatch: a real engineering task, and the gates the agent passes through */}
@@ -31,14 +30,15 @@ const LandingPage: React.FC = () => {
               <Smartphone size={14} /> from your phone, in Discord
             </p>
             <p className="text-blue-300 mb-3 sm:mb-4 break-words leading-relaxed">
-              @agent Add Stripe webhooks with idempotency keys, tighten the Firestore rules for
-              tenant isolation, and scan before opening a staging PR.
+              @agent Add Stripe webhook handling with idempotency keys, update the Firestore
+              security rules for tenant isolation, and run the security scans before opening a
+              staging PR.
             </p>
             <div className="space-y-1.5 text-green-400 leading-relaxed">
-              <p>✓ Architectural spec drafted &amp; validated</p>
-              <p>✓ Rules + webhook handler — 40 rules tests pass</p>
-              <p>✓ Static scan + unit suite: 0 findings</p>
-              <p>✓ PR opened against staging — awaiting your approval</p>
+              <p>✓ Spec drafted &amp; validated against codebase conventions</p>
+              <p>✓ Firestore rules &amp; webhook handler implemented — 40 rules tests pass</p>
+              <p>✓ Unit suite, typecheck &amp; static security scans passed (0 findings)</p>
+              <p>✓ Staging PR opened — review the checks and approve merge</p>
             </div>
           </div>
         </div>
@@ -50,9 +50,8 @@ const LandingPage: React.FC = () => {
             </div>
             <h3 className="font-semibold text-xl mb-2">One-Command Bootstrap</h3>
             <p className="text-gray-600 text-sm mb-4 flex-1">
-              A self-assembling infrastructure layer: your own GCP project, Firebase backend, and
-              GitHub Actions CI/CD pipeline, provisioned from the terminal. Credentials stay in
-              your environment — the wizard uses short-lived OAuth and never persists your cloud keys.
+              Provision your own GCP project, Firebase backend, and GitHub Actions CI/CD pipeline
+              straight from the terminal. CLI credentials stay local in your environment.
             </p>
             <div className="bg-gray-900 rounded-lg p-4 mb-4">
               <code className="text-green-400 text-sm font-mono">
@@ -72,7 +71,8 @@ const LandingPage: React.FC = () => {
             <h3 className="font-semibold text-xl mb-2">Web Wizard</h3>
             <p className="text-gray-600 text-sm mb-4 flex-1">
               Prefer a browser? The same guided walkthrough connects your GCP project, GitHub,
-              Firebase, and Discord end-to-end.
+              Firebase, and Discord end-to-end using short-lived browser session tokens — no
+              long-term cloud keys stored on our servers.
             </p>
             <button
               onClick={() => navigate('/infra-setup')}
@@ -89,14 +89,26 @@ const LandingPage: React.FC = () => {
 
         <div className="grid md:grid-cols-3 gap-6 mb-12">
           <div className="bg-white rounded-xl shadow-sm p-6 text-center">
+            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mx-auto mb-4">
+              <Bot className="text-blue-600" size={24} />
+            </div>
+            <h3 className="font-semibold text-lg mb-2">Command From Discord</h3>
+            <p className="text-gray-600 text-sm">
+              Bootstrap once, then run your dev loop from your phone. Dispatch specs, check
+              automated test results, and approve staging merges in Discord — without opening an
+              IDE or squinting at raw diffs.
+            </p>
+          </div>
+          <div className="bg-white rounded-xl shadow-sm p-6 text-center">
             <div className="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center mx-auto mb-4">
               <ShieldCheck className="text-red-600" size={24} />
             </div>
-            <h3 className="font-semibold text-lg mb-2">Automated Guardrails</h3>
+            <h3 className="font-semibold text-lg mb-2">Automated Proof Before Merge</h3>
             <p className="text-gray-600 text-sm">
-              Agents don't cowboy-code into production. Every repo ships with spec-first agent
-              skills, validated Firestore writes, tested security rules, static security scans on
-              every PR, and a protected <code className="bg-gray-100 px-1 rounded">main</code>.
+              Agents never push straight to main. Every PR runs through spec-first skills,
+              validated Firestore write wrappers, tested security rules, typechecks, and static
+              security scans (CodeQL, Semgrep, Trivy) — so you merge on passing checks instead of
+              blind faith.
             </p>
           </div>
           <a
@@ -110,21 +122,11 @@ const LandingPage: React.FC = () => {
             </div>
             <h3 className="font-semibold text-lg mb-2">Sovereign BYO-Cloud</h3>
             <p className="text-gray-600 text-sm">
-              No proprietary sandboxes, no compute markups. One command provisions the stack in
-              your GCP account. Your cloud, your keys, your code.
+              No proprietary sandboxes, no compute markups. One command provisions the full stack
+              in your own GCP account. Your cloud, your keys, your code.
             </p>
             <p className="text-purple-600 text-sm mt-3 font-medium">View the source →</p>
           </a>
-          <div className="bg-white rounded-xl shadow-sm p-6 text-center">
-            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center mx-auto mb-4">
-              <Bot className="text-blue-600" size={24} />
-            </div>
-            <h3 className="font-semibold text-lg mb-2">Asynchronous Mobile Command</h3>
-            <p className="text-gray-600 text-sm">
-              Bootstrap in the terminal once, then command the factory from Discord. Dispatch
-              specs, review PRs, and direct staging merges from your phone while away from the desk.
-            </p>
-          </div>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm p-8">
@@ -133,35 +135,41 @@ const LandingPage: React.FC = () => {
             <div className="flex items-start gap-4">
               <div className="w-8 h-8 bg-blue-600 text-white rounded-full flex items-center justify-center font-semibold flex-shrink-0">1</div>
               <div>
-                <h3 className="font-semibold">Deploy SecureAgent</h3>
-                <p className="text-gray-600">One command provisions your GCP project, Firebase apps, and GitHub Actions pipeline.</p>
+                <h3 className="font-semibold">Bootstrap the Pipeline</h3>
+                <p className="text-gray-600">
+                  One command provisions your GCP VM, Firebase environments, and GitHub Actions
+                  verification gates in your own cloud account.
+                </p>
               </div>
             </div>
             <div className="flex items-start gap-4">
               <div className="w-8 h-8 bg-blue-600 text-white rounded-full flex items-center justify-center font-semibold flex-shrink-0">2</div>
               <div>
-                <h3 className="font-semibold">Describe Your App</h3>
+                <h3 className="font-semibold">Message Your Agent in Discord</h3>
                 <p className="text-gray-600">
-                  Dispatch a real task in Discord: &quot;Add Stripe webhook handling with idempotency
-                  keys and tighten the Firestore security rules.&quot;
+                  Send a task from your phone: &quot;Add Stripe webhook handling with idempotency
+                  keys and isolate tenant reads in Firestore.&quot;
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-4">
               <div className="w-8 h-8 bg-blue-600 text-white rounded-full flex items-center justify-center font-semibold flex-shrink-0">3</div>
               <div>
-                <h3 className="font-semibold">AI Builds It — Through the Gates</h3>
+                <h3 className="font-semibold">Agents Build — The Pipeline Verifies</h3>
                 <p className="text-gray-600">
-                  OpenCode agents draft a spec, implement it behind guardrails, and open a PR that
-                  must pass unit tests, typecheck, and static security scans.
+                  OpenCode agents draft a spec, implement it behind Firestore guardrails, and open
+                  a PR that must pass unit tests, rules tests, typecheck, and static scans.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-4">
               <div className="w-8 h-8 bg-green-600 text-white rounded-full flex items-center justify-center font-semibold flex-shrink-0">4</div>
               <div>
-                <h3 className="font-semibold">Deploy</h3>
-                <p className="text-gray-600">Merge the PR to deploy to staging. Tag a release for production.</p>
+                <h3 className="font-semibold">Approve &amp; Ship</h3>
+                <p className="text-gray-600">
+                  Check the green gates from Discord and approve the merge to deploy to staging. Tag
+                  a release when you&rsquo;re ready for production.
+                </p>
               </div>
             </div>
           </div>

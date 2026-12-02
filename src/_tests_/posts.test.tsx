@@ -25,8 +25,8 @@ describe('LandingPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('SecureAgentBase')).toBeInTheDocument();
-    expect(screen.getByText(/sovereign ai infrastructure/i)).toBeInTheDocument();
-    expect(screen.getByText(/we fix the architecture/i)).toBeInTheDocument();
+    expect(screen.getByText(/discord-native ai workflow/i)).toBeInTheDocument();
+    expect(screen.getByText(/trust the pipeline, not the prompt/i)).toBeInTheDocument();
     expect(screen.getByText(/one-command bootstrap/i)).toBeInTheDocument();
     expect(screen.getByText(/web wizard/i)).toBeInTheDocument();
   });
@@ -37,10 +37,11 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText(/@agent add stripe webhooks/i)).toBeInTheDocument();
+    expect(screen.getByText(/@agent add stripe webhook handling/i)).toBeInTheDocument();
     expect(screen.getByText(/spec drafted & validated/i)).toBeInTheDocument();
+    expect(screen.getByText(/40 rules tests pass/i)).toBeInTheDocument();
     expect(screen.getByText(/0 findings/i)).toBeInTheDocument();
-    expect(screen.getByText(/awaiting your approval/i)).toBeInTheDocument();
+    expect(screen.getByText(/review the checks and approve merge/i)).toBeInTheDocument();
   });
 
   it('navigates to infra-setup on wizard click', () => {
@@ -59,9 +60,19 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Automated Guardrails')).toBeInTheDocument();
+    expect(screen.getByText('Command From Discord')).toBeInTheDocument();
+    expect(screen.getByText('Automated Proof Before Merge')).toBeInTheDocument();
     expect(screen.getByText('Sovereign BYO-Cloud')).toBeInTheDocument();
-    expect(screen.getByText('Asynchronous Mobile Command')).toBeInTheDocument();
+  });
+
+  it('claims nothing the pipeline does not enforce', () => {
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+    // "Agents never push straight to main" is backed by branch protection.
+    expect(screen.getByText(/agents never push straight to main/i)).toBeInTheDocument();
   });
 
   it('links to the source repository', () => {
@@ -83,9 +94,9 @@ describe('LandingPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('How It Works')).toBeInTheDocument();
-    expect(screen.getByText('Deploy SecureAgent')).toBeInTheDocument();
-    expect(screen.getByText('Describe Your App')).toBeInTheDocument();
-    expect(screen.getByText(/AI Builds It/i)).toBeInTheDocument();
-    expect(screen.getByText('Deploy', { selector: 'h3' })).toBeInTheDocument();
+    expect(screen.getByText('Bootstrap the Pipeline')).toBeInTheDocument();
+    expect(screen.getByText('Message Your Agent in Discord')).toBeInTheDocument();
+    expect(screen.getByText(/Agents Build — The Pipeline Verifies/i)).toBeInTheDocument();
+    expect(screen.getByText('Approve & Ship', { selector: 'h3' })).toBeInTheDocument();
   });
 });
