@@ -135,9 +135,10 @@ Historical debug instrumentation in `src/infra-setup.tsx`, acknowledged as
 debt with a count. Do not defend it; commit to removing it and say by when.
 
 **"There are 25 draft security advisories."**
-That is the internal audit backlog, kept private until fixed. Triage them
-before an external disclosure — do not present an unfixed 1 critical / 10 high
-backlog as a strength.
+That was the October 2026 audit baseline. As of 2026-10-29 the backlog is
+cleared: 23 closed with resolution notes, 2 published with `patched_versions`
+set and the underlying issues fixed — zero drafts remain. Present it as
+triaged-and-closed, and keep this table current so it never drifts again.
 
 **"The monolith is 4,849 lines."**
 Acknowledge the number. The defence is that only **one** file exceeds 1,000
@@ -161,9 +162,9 @@ Recorded 2026-10-02 so the next audit can show movement rather than re-derive.
 | Commented-out code | 0 |
 | Real secrets in tracked files | 0 |
 | Tests | **358 passing** across 32 files |
-| Draft security advisories | **25** — 1 critical, 10 high, 12 medium, 2 low, all undisclosed |
-| Branch protection on `main` | **none** — CI is the only gate |
-| Dependabot security updates | **disabled**, no `dependabot.yml` |
+| Draft security advisories | **0** — the October backlog of 25 is triaged: 23 closed, 2 published + patched |
+| Branch protection on `main` | **on** — PR + 10 required checks, force pushes blocked (2026-10-29) |
+| Dependabot security updates | **enabled** (`.github/dependabot.yml`, weekly, security-grouped) |
 | Secret scanning + push protection | enabled |
 | License | Apache-2.0 |
 

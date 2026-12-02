@@ -1,0 +1,29 @@
+version: 2
+updates:
+  # Web app dependencies. Security-relevant bumps only: we validate full
+  # releases ourselves through the release gate, so routine version churn
+  # would just add PR noise.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: "/cli"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cli-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  # Pin third-party actions: flag when a pinned SHA is behind upstream.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

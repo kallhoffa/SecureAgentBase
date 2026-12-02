@@ -26,7 +26,7 @@ SecureAgentBase provisions user agent infrastructure through a client-side wizar
 
 The startup script (`shared/startup-script.sh`, mirrored in `cli/src/lib/startup-script.sh` — keep in sync) runs on the VM and:
 
-- Reads all config from **VM metadata** (`encryption_passphrase`, `github_repo`, `firebase_staging`, `firebase_production`, `github_pat`, `discord_bot_token`, `discord_guild_id`, `gcp_wif_provider`, `gcp_sa_staging`, `gcp_sa_production`, `gcp_sa_key`).
+- Reads non-sensitive config from **VM metadata** (`github_repo`, `firebase_staging`, `firebase_production`, `discord_guild_id`, `gcp_wif_provider`, ...). **Credentials never ride metadata**: the wizard writes `github-pat` and `discord-bot-token` into the user's GCP Secret Manager (`smWriteSecret`), and the VM fetches them with `fetch_sm_secret` at boot.
 - Sanitizes metadata curls against HTML error responses (a failed curl returns a 404 HTML page that corrupts systemd parsers — strip it with Bash indirect-reference sanitization).
 - Installs dependencies (`node`, `unzip`, etc.), installs `kimaki`, and configures the `kimaki.service` systemd unit. The unit must use `EnvironmentFile=/root/.kimaki/env` (chmod 600) — **never inline `Environment=` with secrets**, and never write secrets, project IDs, or metadata values to `/dev/ttyS0` (serial console is world-readable via GCP Console).
 - Clones `$GITHUB_REPO` (metadata), clears `.git`, runs a fresh `git init`, and pushes an initial commit. Falls back to a bare `README.md` repo if the clone fails.

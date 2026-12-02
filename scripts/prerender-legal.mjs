@@ -17,7 +17,7 @@
  * terms said, so rerun in the same PR as any legal copy change.
  */
 import { chromium } from '@playwright/test';
-import { writeFileSync, mkdirSync } from 'fs';
+import { writeFileSync } from 'fs';
 
 const BASE = process.env.PRERENDER_BASE || 'http://localhost:4173';
 const ROUTES = ['privacy', 'terms'];
@@ -31,9 +31,10 @@ for (const route of ROUTES) {
     document.querySelectorAll('script[src*="gsi"]').forEach((s) => s.remove());
     return '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
   });
-  mkdirSync(`public/${route}`, { recursive: true });
+  // Flat file + cleanUrls (firebase.json): /terms serves terms.html directly,
+  // no directory and no 308 redirect.
   writeFileSync(
-    `public/${route}/index.html`,
+    `public/${route}.html`,
     `<!-- Prerendered snapshot — regenerate with scripts/prerender-legal.mjs after changing src/${route}.tsx -->\n${html}`
   );
   console.log(`${route}: ${(html.length / 1024).toFixed(0)}KB`);

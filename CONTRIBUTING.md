@@ -177,7 +177,7 @@ A pull request should say what problem it solves and how you verified it. If
 the change has a security dimension, name it. If it is a decision that a
 reviewer would question, link or add an ADR.
 
-Note that `main` currently has **no branch protection** — CI is the only gate.
+Note that `main` is protected: merges require a PR and all 10 PR-context checks (unit tests, lint, typecheck, build, CLI tsc, CodeQL, Semgrep, Trivy, Grep Guard, npm audit) must pass; force pushes and deletions are blocked, admins included.
 Read the diff before you push.
 
 ## Reporting a security issue
