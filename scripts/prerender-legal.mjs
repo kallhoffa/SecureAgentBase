@@ -16,7 +16,7 @@
  * Commits the snapshots — a stale snapshot is a false record of what the
  * terms said, so rerun in the same PR as any legal copy change.
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 import { writeFileSync, mkdirSync } from 'fs';
 
 const BASE = process.env.PRERENDER_BASE || 'http://localhost:4173';
