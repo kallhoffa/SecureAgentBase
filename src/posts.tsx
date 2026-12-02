@@ -20,7 +20,7 @@ const LandingPage: React.FC = () => {
             <br className="hidden sm:block" /> We Fix the Architecture.
           </h2>
           <p className="text-base sm:text-lg text-gray-600 mb-8 sm:mb-10 max-w-3xl mx-auto">
-            Provision a locked-down GCP, Firebase, and GitHub Actions factory in one command.
+            Provision a security-hardened GCP, Firebase, and GitHub Actions factory in one command.
             Agents work through spec-first skills, security scans, and strict PR gates—commanded
             from Discord.
           </p>
@@ -37,7 +37,7 @@ const LandingPage: React.FC = () => {
             <div className="space-y-1.5 text-green-400 leading-relaxed">
               <p>✓ Architectural spec drafted &amp; validated</p>
               <p>✓ Rules + webhook handler — 40 rules tests pass</p>
-              <p>✓ Security scan + unit suite: 0 vulnerabilities</p>
+              <p>✓ Static scan + unit suite: 0 findings</p>
               <p>✓ PR opened against staging — awaiting your approval</p>
             </div>
           </div>
@@ -52,7 +52,7 @@ const LandingPage: React.FC = () => {
             <p className="text-gray-600 text-sm mb-4 flex-1">
               A self-assembling infrastructure layer: your own GCP project, Firebase backend, and
               GitHub Actions CI/CD pipeline, provisioned from the terminal. Credentials stay in
-              your environment — never ours.
+              your environment — the wizard uses short-lived OAuth and never persists your cloud keys.
             </p>
             <div className="bg-gray-900 rounded-lg p-4 mb-4">
               <code className="text-green-400 text-sm font-mono">
@@ -92,7 +92,7 @@ const LandingPage: React.FC = () => {
             <div className="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center mx-auto mb-4">
               <ShieldCheck className="text-red-600" size={24} />
             </div>
-            <h3 className="font-semibold text-lg mb-2">Deterministic Guardrails</h3>
+            <h3 className="font-semibold text-lg mb-2">Automated Guardrails</h3>
             <p className="text-gray-600 text-sm">
               Agents don't cowboy-code into production. Every repo ships with spec-first agent
               skills, validated Firestore writes, tested security rules, static security scans on
@@ -150,7 +150,7 @@ const LandingPage: React.FC = () => {
             <div className="flex items-start gap-4">
               <div className="w-8 h-8 bg-blue-600 text-white rounded-full flex items-center justify-center font-semibold flex-shrink-0">3</div>
               <div>
-                <h3 className="font-semibold">AI Builds It — Inside the Cage</h3>
+                <h3 className="font-semibold">AI Builds It — Through the Gates</h3>
                 <p className="text-gray-600">
                   OpenCode agents draft a spec, implement it behind guardrails, and open a PR that
                   must pass unit tests, typecheck, and static security scans.
