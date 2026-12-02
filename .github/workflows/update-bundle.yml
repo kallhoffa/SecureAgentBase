@@ -66,18 +66,27 @@ jobs:
           "$HOME/.opencode/bin/opencode" --version
           cp -r ~/.opencode opencode/
 
-      - name: Build kimaki bundle (pinned)
+      - name: Build kimaki bundle (lockfile-pinned)
         run: |
           set -euo pipefail
-          
-          # Install kimaki via npm and copy with node_modules
+          # kimaki is installed from the committed bundle-lock/package-lock.json
+          # via npm ci --ignore-scripts, so every transitive dependency is
+          # hash-pinned by the lockfile rather than resolved from floating
+          # ranges at build time. Hoisted deps are then moved into
+          # kimaki/node_modules to reproduce the layout npm's global installer
+          # produces (validated: the CLI boots and parses args this way).
           docker run --rm \
             -v $(pwd):/output \
             node:20.18.0-bullseye bash -c "
-              NPM_GLOBAL=\$(npm root -g)
-              npm install -g kimaki@${KIMAKI_VERSION}
-              cp -r \$NPM_GLOBAL/kimaki /output/kimaki/
-              echo 'Kimaki node_modules:'
+              set -euo pipefail
+              mkdir /tmp/kbuild && cd /tmp/kbuild
+              cp /output/bundle-lock/package.json /output/bundle-lock/package-lock.json .
+              npm ci --ignore-scripts
+              mkdir -p node_modules/kimaki/node_modules
+              find node_modules -mindepth 1 -maxdepth 1 ! -name kimaki ! -name .package-lock.json -exec mv {} node_modules/kimaki/node_modules/ \;
+              mkdir -p /output/kimaki
+              cp -r node_modules/kimaki /output/kimaki/
+              echo 'Kimaki node_modules (lockfile-pinned):'
               ls /output/kimaki/kimaki/node_modules/ | head -10
             "
 

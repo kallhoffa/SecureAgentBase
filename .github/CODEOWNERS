@@ -24,7 +24,8 @@ package-lock.json @kallhoffa
 cli/package.json @kallhoffa
 cli/package-lock.json @kallhoffa
 
-# VM startup script — receives GitHub PAT / Discord token as instance metadata
+# VM startup script — receives GitHub PAT / Discord token via GCP Secret Manager
+# (metadata carries only non-sensitive config)
 shared/startup-script.sh @kallhoffa
 
 # Security policy + SAST rule source

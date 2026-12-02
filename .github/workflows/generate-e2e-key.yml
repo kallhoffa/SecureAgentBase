@@ -142,3 +142,6 @@ jobs:
         with:
           name: e2e-sa-key
           path: ${{ steps.create-key.outputs.key_path }}
+          # A real SA key sits in this artifact. Keep the window to grab it
+          # to a single day instead of GitHub's 90-day default.
+          retention-days: 1
