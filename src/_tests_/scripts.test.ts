@@ -1,42 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  CloudShellScript,
   getStartupScript,
   GCS_BUNDLE_URL,
   GCS_SIGNATURE_URL,
 } from '../framework/infra-setup/scripts';
 
-describe('CloudShellScript', () => {
-  it('injects the given projectId', () => {
-    const script = CloudShellScript({ projectId: 'my-project-123' });
-    expect(script).toContain('my-project-123');
-  });
-
-  it('uses PROJECT_ID as fallback placeholder when projectId is empty', () => {
-    const script = CloudShellScript({ projectId: '' });
-    expect(script).toContain('YOUR_PROJECT_ID');
-  });
-
-  it('includes all 5 required IAM roles (least privilege)', () => {
-    const script = CloudShellScript({ projectId: 'p' });
-    expect(script).toContain('roles/compute.instanceAdmin.v1');
-    expect(script).toContain('roles/iam.serviceAccountUser');
-    expect(script).toContain('roles/serviceusage.serviceUsageAdmin');
-    expect(script).toContain('roles/secretmanager.secretAccessor');
-    expect(script).toContain('roles/iam.serviceAccountTokenCreator');
-  });
-
-  it('creates the secureagent-manager service account', () => {
-    const script = CloudShellScript({ projectId: 'p' });
-    expect(script).toContain('secureagent-manager');
-  });
-
-  it('generates and downloads a JSON key', () => {
-    const script = CloudShellScript({ projectId: 'p' });
-    expect(script).toContain('gcloud iam service-accounts keys create');
-    expect(script).toContain('secureagent-manager-key.json');
-  });
-});
 
 describe('getStartupScript', () => {
   describe('without bundle (default)', () => {

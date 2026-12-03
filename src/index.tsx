@@ -16,7 +16,8 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   const SECRET_PATTERNS: RegExp[] = [
     /gh[pousr]_[A-Za-z0-9]{16,}/g, // GitHub classic PATs
     /github_pat_[A-Za-z0-9_]{16,}/g, // GitHub fine-grained PATs
-    /xox[baprs]-[A-Za-z0-9-]{10,}/g, // Discord bot tokens
+    /[MN][A-Za-z\d]{23,28}\.[\w-]{6}\.[\w-]{27,40}/g, // Discord bot tokens (base64id.timestamp.hmac)
+    /xox[baprs]-[A-Za-z0-9-]{10,}/g, // Slack tokens (defence in depth)
     /ya29\.[A-Za-z0-9._-]{10,}/g, // Google OAuth access tokens
     /AIza[0-9A-Za-z_-]{20,}/g, // Google API keys
     /Bearer\s+[A-Za-z0-9._~+/=-]{15,}/gi, // Authorization headers
@@ -55,6 +56,13 @@ if (import.meta.env.VITE_SENTRY_DSN) {
     replaysSessionSampleRate: 0.1,
     replaysOnErrorSampleRate: 1.0,
     beforeSend(event) {
+      if (event.message) event.message = redactString(event.message);
+      if (event.exception?.values) {
+        event.exception.values = event.exception.values.map((ex) => ({
+          ...ex,
+          value: ex.value ? redactString(ex.value) : ex.value,
+        }));
+      }
       if (event.request) event.request = redactUnknown(event.request) as typeof event.request;
       if (event.breadcrumbs) {
         event.breadcrumbs = event.breadcrumbs.map((crumb) => ({
@@ -66,6 +74,8 @@ if (import.meta.env.VITE_SENTRY_DSN) {
         })) as typeof event.breadcrumbs;
       }
       if (event.extra) event.extra = redactUnknown(event.extra) as typeof event.extra;
+      if (event.contexts) event.contexts = redactUnknown(event.contexts) as typeof event.contexts;
+      if (event.tags) event.tags = redactUnknown(event.tags) as typeof event.tags;
       return event;
     },
   });

@@ -65,47 +65,6 @@ rjHERDArJhbYcoArPoa/3mGjFuee
 =nNe/
 -----END PGP PUBLIC KEY BLOCK-----`;
 
-export const CloudShellScript = ({ projectId }: { projectId: string }) => `# SecureAgent-Manager Service Account Setup
-# Run this in Google Cloud Shell (https://shell.cloud.google.com)
-
-PROJECT_ID="${projectId || 'YOUR_PROJECT_ID'}"
-
-echo "Creating SecureAgent-Manager service account..."
-
-# Create the service account
-gcloud iam service-accounts create secureagent-manager \\
-  --display-name="SecureAgent Manager" \\
-  --project=$PROJECT_ID
-
-# Grant required roles (least privilege)
-gcloud projects add-iam-policy-binding $PROJECT_ID \\
-  --member="serviceAccount:secureagent-manager@$PROJECT_ID.iam.gserviceaccount.com" \\
-  --role="roles/compute.instanceAdmin.v1"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \\
-  --member="serviceAccount:secureagent-manager@$PROJECT_ID.iam.gserviceaccount.com" \\
-  --role="roles/iam.serviceAccountUser"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \\
-  --member="serviceAccount:secureagent-manager@$PROJECT_ID.iam.gserviceaccount.com" \\
-  --role="roles/serviceusage.serviceUsageAdmin"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \\
-  --member="serviceAccount:secureagent-manager@$PROJECT_ID.iam.gserviceaccount.com" \\
-  --role="roles/secretmanager.secretAccessor"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \\
-  --member="serviceAccount:secureagent-manager@$PROJECT_ID.iam.gserviceaccount.com" \\
-  --role="roles/iam.serviceAccountTokenCreator"
-
-# Generate and download key
-gcloud iam service-accounts keys create ~/secureagent-manager-key.json \\
-  --iam-account="secureagent-manager@$PROJECT_ID.iam.gserviceaccount.com"
-
-echo "Service account created!"
-echo "Key file: ~/secureagent-manager-key.json"
-echo "Upload this key in the SecureAgentBase portal to continue setup."
-`;
 
 // Core startup script imported from shared source (shared/startup-script.sh)
 // The CLI (cli/src/lib/startup-script.ts) uses the same source via prebuild generation.
