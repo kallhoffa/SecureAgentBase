@@ -36,9 +36,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   fi
   DIFF="$DIFF$(git diff --name-only --diff-filter=ACM "$RANGE" 2>/dev/null || true)"
 done
-# The regex definitions live in scripts/secret-patterns.txt (excluded by
-# name) so this hook file stays fully within its own scan scope.
-DIFF=$(printf '%s\n' "$DIFF" | grep -v '^$' | grep -v '^scripts/secret-patterns\.txt$' | sort -u || true)
+# Excluded by name: the regex definitions (scripts/secret-patterns.txt) and
+# the canary's synthetic fixtures (scripts/test-secret-patterns.sh) — pattern
+# text and fixtures, never secrets. Everything else stays in scan scope.
+DIFF=$(printf '%s\n' "$DIFF" | grep -v '^$' | grep -v '^scripts/secret-patterns\.txt$' | grep -v '^scripts/test-secret-patterns\.sh$' | sort -u || true)
 
 for pattern in "${SECRET_PATTERNS[@]}"; do
   # -lE: patterns are POSIX ERE — plain grep (BRE) made {36}/(...) literal
