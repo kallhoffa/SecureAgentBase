@@ -14,25 +14,36 @@ NC='\033[0m'
 # stays fully in its own scan scope (a secret hidden inside the hook must not
 # push unflagged; only the definitions file is excluded, by name).
 SECRET_PATTERNS=()
-while IFS= read -r line; do
-  [ -n "$line" ] && SECRET_PATTERNS+=("$line")
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in ''|'#'*) continue ;; esac
+  SECRET_PATTERNS+=("$line")
 done < scripts/secret-patterns.txt
 
 FOUND=0
 
-# Check staged files. The regex definitions live in scripts/secret-patterns.txt
-# (excluded by name below) so this hook file stays fully within its own scan
-# scope. Gate changes are CODEOWNERS-protected and owner-reviewed.
-DIFF=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
-if [ -z "$DIFF" ]; then
-  DIFF=$(git diff --name-only --diff-filter=ACM HEAD..HEAD@{1} 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
-fi
-if [ -z "$DIFF" ]; then
-  DIFF=$(git diff --name-only 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
-fi
+# Scan exactly what is being pushed: the pre-push protocol feeds
+# "<local_ref> <local_sha> <remote_ref> <remote_sha>" lines on stdin. The old
+# staged/reflog/working-tree sources never saw the pushed commits (a
+# committed secret with a clean tree scanned zero files).
+ZERO_SHA=0000000000000000000000000000000000000000
+DIFF=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "$local_sha" ] || continue
+  RANGE="$remote_sha..$local_sha"
+  if [ "$remote_sha" = "$ZERO_SHA" ]; then
+    # New branch: no merge base with the remote — scan the full tree.
+    RANGE="$(git hash-object -t tree /dev/null)..$local_sha"
+  fi
+  DIFF="$DIFF$(git diff --name-only --diff-filter=ACM "$RANGE" 2>/dev/null || true)"
+done
+# The regex definitions live in scripts/secret-patterns.txt (excluded by
+# name) so this hook file stays fully within its own scan scope.
+DIFF=$(printf '%s\n' "$DIFF" | grep -v '^$' | grep -v '^scripts/secret-patterns\.txt$' | sort -u || true)
 
 for pattern in "${SECRET_PATTERNS[@]}"; do
-  MATCHES=$(echo "$DIFF" | xargs grep -l "$pattern" 2>/dev/null || true)
+  # -lE: patterns are POSIX ERE — plain grep (BRE) made {36}/(...) literal
+  # text and silently killed every quantified pattern (auditor finding).
+  MATCHES=$(echo "$DIFF" | xargs grep -lE "$pattern" 2>/dev/null || true)
   if [ -n "$MATCHES" ]; then
     echo -e "${RED}WARNING: Potential secret match for pattern: ${pattern}${NC}"
     echo "$MATCHES" | while read -r f; do echo "  $f"; done
@@ -97,6 +108,11 @@ fi
 exec 9>/tmp/opencode-security-audit.lock
 # Wait up to 5 min for a concurrent audit instead of stalling every push.
 flock -w 300 9 || { echo 'BLOCKED: another security audit holds the lock.'; exit 1; }
+
+# A diff line containing the closing tag would end the untrusted region
+# early and read as trusted instructions — neutralize it first.
+DIFF=${DIFF//<\/untrusted_diff>/</untrusted_diff>_NEUTRALIZED}
+DIFF=${DIFF//<untrusted_diff>/<untrusted_diff>_NEUTRALIZED}
 
 PROMPT=$(cat <<EOF
 Audit this pre-push git diff against docs/security-invariants.md.

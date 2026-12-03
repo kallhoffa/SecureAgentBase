@@ -58,7 +58,7 @@ rules:
     languages: [regex]
 
   - id: curl-pipe-bash
-    pattern-regex: curl[^|\n]*\|\s*(ba)?sh
+    pattern-regex: (\bcurl\b|\bwget\b)[^|\n]*\|[^|\n]*\b(ba|z|da)?sh\b
     paths:
       include:
         - "**/*.sh"

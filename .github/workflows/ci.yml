@@ -47,6 +47,12 @@ jobs:
       - name: Startup script sync check
         run: cmp shared/startup-script.sh cli/src/lib/startup-script.sh
 
+      # The pre-push secret scan's patterns are ERE; the scan loop once used
+      # plain grep (BRE) and silently killed every quantified pattern. This
+      # canary asserts each pattern still matches a synthetic fixture.
+      - name: Secret-pattern canary
+        run: bash scripts/test-secret-patterns.sh
+
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -80,6 +86,12 @@ jobs:
       # drifted direct edit fail CI instead of silently bypassing the audit.
       - name: Startup script sync check
         run: cmp shared/startup-script.sh cli/src/lib/startup-script.sh
+
+      # The pre-push secret scan's patterns are ERE; the scan loop once used
+      # plain grep (BRE) and silently killed every quantified pattern. This
+      # canary asserts each pattern still matches a synthetic fixture.
+      - name: Secret-pattern canary
+        run: bash scripts/test-secret-patterns.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

@@ -40,4 +40,5 @@ docs/security-invariants.md @kallhoffa
 .opencode/skills/security-audit/ @kallhoffa
 .opencode/command/security-audit.md @kallhoffa
 scripts/pre-push.sh @kallhoffa
+scripts/secret-patterns.txt @kallhoffa
 .semgrep/appsec-ratchet.yml @kallhoffa
