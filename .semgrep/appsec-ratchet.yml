@@ -56,3 +56,18 @@ rules:
       JSON.stringify({ policy: { bindings, etag: policy.etag } }).
     severity: ERROR
     languages: [regex]
+
+  - id: curl-pipe-bash
+    pattern-regex: curl[^|\n]*\|\s*(ba)?sh
+    paths:
+      include:
+        - "**/*.sh"
+        - "**/*.ts"
+        - "**/*.tsx"
+        - "**/workflows/*.yml"
+    message: >-
+      curl piped into bash executes whatever the endpoint serves, pinned
+      or not. Replace with a pinned, SHA256-verified download
+      (docs/security-invariants.md §10).
+    severity: ERROR
+    languages: [regex]

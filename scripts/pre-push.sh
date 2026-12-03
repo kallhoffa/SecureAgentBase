@@ -20,13 +20,16 @@ SECRET_PATTERNS=(
 
 FOUND=0
 
-# Check staged files
-DIFF=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null || true)
+# Check staged files. Exclude the scanner itself: this file's SECRET_PATTERNS
+# array contains regex DEFINITIONS (e.g. 'SERVICE_ACCOUNT.*"private_key"')
+# that match their own text — the hook must not flag its own detection rules.
+# It carries no secrets; gate changes are CODEOWNERS-protected and reviewed.
+DIFF=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -v '^scripts/pre-push\.sh$' || true)
 if [ -z "$DIFF" ]; then
-  DIFF=$(git diff --name-only --diff-filter=ACM HEAD..HEAD@{1} 2>/dev/null || true)
+  DIFF=$(git diff --name-only --diff-filter=ACM HEAD..HEAD@{1} 2>/dev/null | grep -v '^scripts/pre-push\.sh$' || true)
 fi
 if [ -z "$DIFF" ]; then
-  DIFF=$(git diff --name-only 2>/dev/null || true)
+  DIFF=$(git diff --name-only 2>/dev/null | grep -v '^scripts/pre-push\.sh$' || true)
 fi
 
 for pattern in "${SECRET_PATTERNS[@]}"; do
@@ -93,7 +96,8 @@ if [ -z "$OPENCODE_URL" ]; then
 fi
 
 exec 9>/tmp/opencode-security-audit.lock
-flock 9
+# Wait up to 5 min for a concurrent audit instead of stalling every push.
+flock -w 300 9 || { echo 'BLOCKED: another security audit holds the lock.'; exit 1; }
 
 PROMPT=$(cat <<EOF
 Audit this pre-push git diff against docs/security-invariants.md.
@@ -107,7 +111,7 @@ EOF
 
 echo "Running security-auditor against ${OPENCODE_URL}..."
 mkdir -p .scratch
-AUDIT_OUT=$(printf '%s' "$PROMPT" | opencode run --attach "$OPENCODE_URL" --agent security-auditor --title "pre-push-audit-$(date -u +%Y%m%dT%H%M%SZ)")
+AUDIT_OUT=$(printf '%s' "$PROMPT" | timeout 600 opencode run --attach "$OPENCODE_URL" --agent security-auditor --title "pre-push-audit-$(date -u +%Y%m%dT%H%M%SZ)")
 
 printf '%s\n' "$AUDIT_OUT" | tee .scratch/last-security-audit.md
 
