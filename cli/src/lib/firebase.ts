@@ -121,9 +121,12 @@ export async function setupFirebaseProject(
 
   // Update auth domains
   await updateAuthDomains(auth, gcpProjectId, [
+    // Exact project domains only (external security audit): *.web.app and
+    // *.firebaseapp.com are shared public suffixes — a wildcard lets any
+    // third-party Firebase site initiate sign-in flows against this project.
     'localhost',
-    '*.web.app',
-    '*.firebaseapp.com',
+    `${gcpProjectId}.web.app`,
+    `${gcpProjectId}.firebaseapp.com`,
   ]);
 
   return { projectId: gcpProjectId, config, appId: webApp.appId };

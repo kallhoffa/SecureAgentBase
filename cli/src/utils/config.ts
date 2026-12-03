@@ -5,6 +5,7 @@ import * as os from 'node:os';
 export interface Config {
   gcpProjectId?: string;
   saEmail?: string;
+  runtimeSaEmail?: string;
   firebaseStaging?: Record<string, string>;
   firebaseProduction?: Record<string, string>;
   // References only (map #36 decision #8): secret VALUES never live in this
