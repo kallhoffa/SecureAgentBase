@@ -200,6 +200,34 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     warn('Could not identify the operator (ADC identity has no email). Skipping roles/secretmanager.admin + iam.serviceAccountUser grants — the calling identity must already have them (e.g. granted via the staging deploy workflow) or SM writes / VM creation will fail (403 / SERVICE_ACCOUNT_ACCESS_DENIED).');
   }
 
+  // VM runtime identity (external security audit, 2026-12): the VM runs
+  // autonomous agents with bash access. If the attached SA carries
+  // project-wide compute/iam/billing roles, a prompt-injected agent process
+  // can mint a cloud-platform token from the metadata server and exercise
+  // them. So the VM now boots as a dedicated runtime SA whose ONLY grant is
+  // secretmanager.secretAccessor — enough to fetch the two boot secrets
+  // (github-pat, discord-bot-token). The manager SA above keeps its
+  // provisioning grants but is no longer attached to anything.
+  const runtimeAccountId = 'secureagent-runtime';
+  info('Creating VM runtime service account...');
+  const runtimeSa = await createServiceAccount(auth, projectId, runtimeAccountId, 'SecureAgent VM Runtime');
+  config.runtimeSaEmail = runtimeSa.email;
+  info(`  Runtime SA created: ${runtimeSa.email}`);
+  await grantRole(auth, `projects/${projectId}`, `serviceAccount:${runtimeSa.email}`, 'roles/secretmanager.secretAccessor');
+  info('  Granted roles/secretmanager.secretAccessor (only)');
+
+  // GCE requires the VM creator to hold serviceAccountUser on the SA it
+  // attaches (same requirement as the manager SA above).
+  const runtimeOperatorEmail = await auth.getClientEmail();
+  if (runtimeOperatorEmail) {
+    await grantRoleOnServiceAccount(auth, projectId, runtimeAccountId, smMember(runtimeOperatorEmail), 'roles/iam.serviceAccountUser').catch((e: any) => {
+      warn(`Could not grant roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}: ${e.message}`);
+    });
+    info(`  Granted roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}`);
+  } else {
+    warn('Could not identify the operator — VM creation may fail with SERVICE_ACCOUNT_ACCESS_DENIED unless the caller already holds serviceAccountUser on the runtime SA.');
+  }
+
   saveConfig(config);
   success('Service account configured');
 }
@@ -452,7 +480,12 @@ async function stepDiscord(auth: AuthClient, config: any, args: InitArgs): Promi
       info('No guild ID provided, skipping guild prompt (-y mode)');
       config.discordGuildId = '';
     } else {
-      const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${decoded.match(/"(\d+)"/)?.[1] || 'UNKNOWN'}&permissions=8&integration_type=0&scope=bot%20applications.commands`;
+      // Bitfield parity with the web wizard (infra-setup.tsx buildDiscordInviteUrl):
+      // View Channels, Send Messages (+in threads), Manage Channels/Threads,
+      // Create Public/Private Threads, Read History, Embeds, Attachments,
+      // Application Commands. NOT permissions=8 (ADMINISTRATOR) — a leaked
+      // bot token must not own the user's server.
+      const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${decoded.match(/"(\d+)"/)?.[1] || 'UNKNOWN'}&permissions=2147551248&integration_type=0&scope=bot%20applications.commands`;
 
       warn(`Invite your bot to a server: ${inviteUrl}`);
 
@@ -498,8 +531,8 @@ async function stepCreateVm(auth: AuthClient, config: any, args: InitArgs): Prom
     firebase_staging_config: JSON.stringify(config.firebaseStaging || {}),
     firebase_production_config: JSON.stringify(config.firebaseProduction || {}),
     vite_app_name: 'SecureAgentBase',
-    'serial-port-enable': 'TRUE',
-    'enable-oslogin': 'false',
+    'serial-port-enable': 'FALSE',
+    'enable-oslogin': 'TRUE',
   };
 
   // Use the real startup script (installs Node, gh, kimaki, clones repo, starts bot)
@@ -523,7 +556,7 @@ async function stepCreateVm(auth: AuthClient, config: any, args: InitArgs): Prom
   for (const zone of zones) {
     try {
       info(`Attempting VM creation in ${zone}...`);
-      vmResult = await createVm(auth, projectId, zone, 'secureagent-manager', metadata, config.saEmail);
+      vmResult = await createVm(auth, projectId, zone, 'secureagent-manager', metadata, config.runtimeSaEmail);
       config.vmIp = vmResult.ip;
       config.vmZone = vmResult.zone;
       break;

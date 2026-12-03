@@ -90,7 +90,23 @@ Step 7: Create VM         --no-vm  --vm-zone <zone>
 | `--discord-guild <id>` | Discord guild (server) ID. |
 | `--vm-zone <zone>` | VM zone. Default `us-central1-a`, falls back across regions. |
 | `--no-vm` | Stop after Step 6; no VM is created. |
-| `-y, --yes` | Skip confirmations. Non-interactive. |
+| `-y, --yes` | Skip confirmations. Non-interactive. **With `-y` and no `--billing-account`, `init` links your first billing account automatically** — see the note below. |
+
+### Non-interactive billing links (`-y`)
+
+With `-y` (or `--yes`) and no explicit `--billing-account`, `init` links the
+first billing account your credentials can see without prompting. That keeps
+CI runs non-interactive, but it means a one-command run can attach billing to
+the new project on your behalf. Pass `--billing-account` explicitly to pick
+the account, or run without `-y` to be prompted. Billing can be unlinked at
+any time in the GCP console; the budget killswitch function ships enabled.
+
+### SSH access to the VM (OS Login)
+
+Provisioned VMs enable **OS Login**, so SSH access is IAM-controlled: run
+`gcloud compute ssh secureagent-manager --zone <zone>` and gcloud handles the
+key flow. Plain `ssh -i key user@ip` with metadata-managed keys will not
+work on these instances.
 
 ### Environment variables (preferred for secrets)
 
