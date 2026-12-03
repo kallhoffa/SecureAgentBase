@@ -1,0 +1,58 @@
+rules:
+  # Ratchet rules: every pattern here was caught by a real audit first
+  # (docs/security-invariants.md §13 — findings become rules in the same PR).
+  # Regex language per .semgrep convention (generic is rejected by semgrep-core).
+
+  - id: discord-administrator-invite
+    pattern-regex: permissions=8[^0-9]
+    paths:
+      include:
+        - "**/*.ts"
+        - "**/*.tsx"
+        - "**/*.js"
+    message: >-
+      Discord invite uses permissions=8 (ADMINISTRATOR). A leaked bot token
+      then owns the user's server. Use the narrow bitfield 2147551248
+      (see docs/security-invariants.md §9).
+    severity: ERROR
+    languages: [regex]
+
+  - id: firebase-wildcard-auth-domain
+    pattern-regex: '\*\.web\.app|\*\.firebaseapp\.com'
+    paths:
+      include:
+        - "**/*.ts"
+        - "**/*.tsx"
+    message: >-
+      Wildcard Firebase authorized domains (*.web.app / *.firebaseapp.com) are
+      shared public suffixes — any third-party Firebase site can initiate
+      sign-in flows against the project. Use exact project domains
+      (docs/security-invariants.md §8).
+    severity: ERROR
+    languages: [regex]
+
+  - id: sentry-unmasked-replay
+    pattern-regex: (maskAllText|maskAllInputs)\s*:\s*false
+    paths:
+      include:
+        - "**/*.tsx"
+        - "**/*.ts"
+    message: >-
+      Sentry replay masking explicitly disabled. The wizard handles live
+      credentials — replays must mask all text and inputs
+      (docs/security-invariants.md §3).
+    severity: ERROR
+    languages: [regex]
+
+  - id: iam-policy-without-etag
+    pattern-regex: JSON\.stringify\(\{\s*policy:\s*[A-Za-z_$][\w$]*\s*\}\)
+    paths:
+      include:
+        - "**/*.ts"
+    message: >-
+      setIamPolicy body passes a named policy variable with no inline etag —
+      the exact shape that wiped every binding on the deploy SA
+      (docs/security-invariants.md §6). Inline the policy with its etag:
+      JSON.stringify({ policy: { bindings, etag: policy.etag } }).
+    severity: ERROR
+    languages: [regex]

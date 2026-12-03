@@ -266,6 +266,14 @@ Rules:
 6. Never read/write Firestore fields outside allowlists
 7. Never skip error/success/loading states in components
 
+### Security Gate Rules (must-follow)
+
+- **Never `git push --no-verify`.** Hooks are discipline; CI is the boundary. A finding means fix it, not skip it.
+- **Pre-push runs three stages:** secret scan → `npm run check` → the adversarial AI audit (`scripts/pre-push.sh`, rubric in `docs/security-invariants.md`). It fails closed when no OpenCode server is reachable.
+- **Every PR description must include the latest audit report** (`.scratch/last-security-audit.md`) when security-relevant files changed — the operator reads the verdict from Discord before approving merges.
+- **When the audit catches a concrete anti-pattern, add the `.semgrep/` rule in the same PR** — deterministic enforcement survives `--no-verify`; the auditor exists for the novel flaws no rule anticipates.
+- The auditor files (`docs/security-invariants.md`, `.opencode/agent/security-auditor.md`, `.opencode/skills/security-audit/`, `scripts/pre-push.sh`, `.semgrep/appsec-ratchet.yml`) are CODEOWNERS-protected — never weaken them; adding *new* invariants is encouraged.
+
 ### Security Rules (must-follow, enforced by CI)
 
 **Firestore writes:** Always use guardrail functions (`safeCreate`/`safeUpdate`/`safeDelete`/`safeSet`). Never use raw `setDoc`/`updateDoc`/`addDoc`/`deleteDoc`. CI will fail on any raw Firestore write method found outside `src/guardrails/`.
