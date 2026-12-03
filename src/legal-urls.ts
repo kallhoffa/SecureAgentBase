@@ -16,8 +16,8 @@
  *
  * These must stay on the custom domain: Google rejects production consent
  * screens whose legal pages live on a shared-platform subdomain, and
- * `agentbase.web.app` is on the Public Suffix List. The `*.web.app` URLs keep
- * working through the hosting redirect, but reviewers read the URL on the
+ * `agentbase.web.app` is on the Public Suffix List. The platform-suffixed
+ * hosting URLs keep working through the redirect, but reviewers read the URL on the
  * consent screen, so a stale value fails review even when the redirect
  * resolves. See docs/adr/0007-custom-domain-secureagentbase-com.md.
  */

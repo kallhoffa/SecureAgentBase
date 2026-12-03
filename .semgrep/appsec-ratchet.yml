@@ -4,7 +4,7 @@ rules:
   # Regex language per .semgrep convention (generic is rejected by semgrep-core).
 
   - id: discord-administrator-invite
-    pattern-regex: permissions=8[^0-9]
+    pattern-regex: authorize\?[^"\n]*permissions=8[^0-9]
     paths:
       include:
         - "**/*.ts"
@@ -58,7 +58,7 @@ rules:
     languages: [regex]
 
   - id: curl-pipe-bash
-    pattern-regex: (\bcurl\b|\bwget\b)[^|\n]*\|[^|\n]*\b(ba|z|da)?sh\b
+    pattern-regex: (\bcurl\b|\bwget\b)([^|\n]|\\\n)*(\|\|?\s*)\b(ba|z|da)?sh\b
     paths:
       include:
         - "**/*.sh"

@@ -13,17 +13,21 @@ trap 'rm -rf "$FIXTURES"' EXIT
   printf 'GITHUB_PAT=github_pat_%s\n' "$(printf 'A%.0s' $(seq 1 80))"
   printf 'CLIENT_SECRET=%s\n' "$(printf 'a%.0s' $(seq 1 32))"
   printf 'FIREBASE_API_KEY=AIza%s\n' "$(printf 'A%.0s' $(seq 1 35))"
-  echo 'SERVICE_ACCOUNT_DATA "private_key"'
-  echo '-----BEGIN RSA PRIVATE KEY-----'
-  echo '-----BEGIN PRIVATE KEY-----'
+  # Assembled at runtime from split fragments so this SOURCE file contains no
+  # line that literally matches the scan patterns (the scanner stays honest).
+  printf 'SERVICE_ACCOUNT_DATA %s%s\n' '"priv' 'ate_key"'
+  printf -- '-----BEGIN %sKEY-----\n' 'RSA PRIVATE '
+  printf -- '-----BEGIN %sKEY-----\n' 'PRIVATE '
   printf 'AKIA%s\n' "$(printf 'A%.0s' $(seq 1 16))"
 } > "$FIXTURES/secrets.txt"
 
 FAIL=0
-while IFS= read -r pattern; do
+while IFS= read -r pattern || [ -n "$pattern" ]; do
   case "$pattern" in ''|'#'*) continue ;; esac
-  # -- guards patterns that begin with '-'
-  if ! grep -qE -- "$pattern" "$FIXTURES/secrets.txt"; then
+  # Exercise the PRODUCTION invocation: the hook runs
+  # `xargs -0 grep -lE -- "$pattern"` — a canary that tests a different
+  # invocation form once reported "all live" while production was dead.
+  if ! printf '%s\n' "$FIXTURES/secrets.txt" | tr '\n' '\0' | xargs -0 grep -lE -- "$pattern" >/dev/null 2>&1; then
     echo "DEAD PATTERN (matches no fixture): $pattern"
     FAIL=1
   fi
