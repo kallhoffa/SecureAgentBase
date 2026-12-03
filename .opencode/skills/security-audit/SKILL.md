@@ -30,7 +30,7 @@ Before tagging `vX.Y.Z`, audit the whole cross-file surface — multi-PR
 privilege-escalation bugs hide across file boundaries:
 
 ```
-.firestore.rules, firebase.json, src/index.tsx,
+firestore.rules, firebase.json, src/index.tsx,
 src/framework/infra-setup/, cli/src/, shared/startup-script.sh,
 .github/workflows/, .semgrep/
 ```

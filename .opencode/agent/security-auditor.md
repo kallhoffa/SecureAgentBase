@@ -25,5 +25,7 @@ Output ONLY the following structure:
   `VERDICT: PASS`
   `VERDICT: FAIL`
 
-Output `VERDICT: FAIL` ONLY if there is at least one `CRITICAL` or `HIGH` severity
-finding with `HIGH` confidence. Lower-confidence findings are reported but never block.
+Output `VERDICT: FAIL` ONLY if at least one finding has BOTH a `CRITICAL` or `HIGH`
+**severity** (the first label) AND `HIGH` confidence (the second label). A
+HIGH-confidence finding at LOW or MEDIUM severity is advisory: report it and
+still output `VERDICT: PASS`. Do not let advisory findings block a push.
