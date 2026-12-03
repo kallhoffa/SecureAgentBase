@@ -31,3 +31,14 @@ shared/startup-script.sh @kallhoffa
 # Security policy + SAST rule source
 SECURITY.md @kallhoffa
 .semgrep/ @kallhoffa
+
+# Security gate assets — the auditor rubric, the auditor itself, and the
+# pre-push hook must only change through owner-reviewed PRs (an agent must
+# not be able to weaken its own gate).
+docs/security-invariants.md @kallhoffa
+.opencode/agent/security-auditor.md @kallhoffa
+.opencode/skills/security-audit/ @kallhoffa
+.opencode/command/security-audit.md @kallhoffa
+scripts/pre-push.sh @kallhoffa
+scripts/secret-patterns.txt @kallhoffa
+.semgrep/appsec-ratchet.yml @kallhoffa
