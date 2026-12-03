@@ -5,7 +5,7 @@ import { useNotification } from './firestore-utils/notification-context';
 import { validate } from './guardrails/validate';
 import { useRateLimit } from './guardrails/useRateLimit';
 import { Check, AlertTriangle, Trash2, Server, Bot, ExternalLink } from 'lucide-react';
-import { CloudShellScript, getStartupScript } from './framework/infra-setup/scripts';
+import { getStartupScript } from './framework/infra-setup/scripts';
 import {
   gcpApiFetch, githubApiFetch, setGitHubVariable, ensureGitHubRepo,
   createWorkloadIdentityPool, createWorkloadIdentityProvider,
@@ -2540,12 +2540,6 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   // NOTE: Auto-collapse of completed steps was removed — it collapsed step 3
   // on sign-in when vm_ip was restored from Firestore, confusing the operator.
   // Users control step expansion manually via the accordion headers.
-
-  const handleCopyScript = () => {
-    navigator.clipboard.writeText(CloudShellScript({ projectId }));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   useEffect(() => {
     // Auto-expand step 1 (Discord) on mount. Deliberately mount-only.

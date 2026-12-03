@@ -15,7 +15,6 @@ import Login from './login';
 import Signup from './signup';
 import Profile from './profile';
 import InfraSetup from './infra-setup';
-import CreateApp from './create-app';
 
 import { Dashboard, Tasks } from './template';
 import AdminPanel from './admin/AdminPanel';
@@ -130,9 +129,6 @@ const App: React.FC<AppProps> = ({ db }) => {
           <Route path="/privacy" element={<Privacy />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/profile" element={<RequireAuth><Profile db={db} /></RequireAuth>} />
-            {isAppMode && (
-              <Route path="/create-app" element={<RequireAuth><CreateApp db={db} /></RequireAuth>} />
-            )}
             <Route path="/tasks" element={<RequireAuth><Tasks db={db} /></RequireAuth>} />
             <Route path="/preview" element={<Dashboard />} />
           </Route>

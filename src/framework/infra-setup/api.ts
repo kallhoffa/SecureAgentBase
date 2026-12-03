@@ -148,7 +148,17 @@ export const createWorkloadIdentityPool = async (token: string, gcpProjectId: st
   }
 };
 
+// GitHub repo identifiers are interpolated into IAM policy CEL conditions
+// and principalSet URLs — validate strictly before they reach either.
+const REPO_NAME_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const assertValidRepoName = (repoFullName: string) => {
+  if (!REPO_NAME_RE.test(repoFullName)) {
+    throw new Error(`Invalid repository name "${repoFullName}" — expected owner/name with [A-Za-z0-9_.-] only`);
+  }
+};
+
 export const createWorkloadIdentityProvider = async (token: string, gcpProjectId: string, poolId: string, providerId: string, repoFullName: string, log: (msg: string) => void) => {
+  assertValidRepoName(repoFullName);
   log('Creating workload identity provider for GitHub...');
   const providerFullName = `projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
   try {
@@ -430,6 +440,7 @@ export const smReadSecret = async (token: string, secretResourceName: string, lo
 };
 
 export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, saEmail: string, poolName: string, repoFullName: string, log: (msg: string) => void) => {
+  assertValidRepoName(repoFullName);
   log(`Granting pool access to impersonate ${saEmail}...`);
   const member = `principalSet://iam.googleapis.com/${poolName}/attribute.repository/${repoFullName}`;
 
@@ -470,27 +481,15 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
         await new Promise(r => setTimeout(r, delay));
         continue;
       }
-      // Fall through to default-policy approach for non-pool errors
-      if (!isPoolError) {
-        log(`setIamPolicy failed (${e.message}), trying with default policy...`);
-      } else {
-        throw new Error(`Workload Identity Pool did not propagate after retries. Please wait a minute and try again.`);
+      // Destructive fallback removed (external security audit): submitting a
+      // bare policy with no etag WIPES every other binding on the SA —
+      // including the firebase.admin / datastore.owner roles granted earlier
+      // in the wizard. Any non-pool error now fails cleanly; pool propagation
+      // errors keep retrying above.
+      if (isPoolError) {
+        throw new Error('Workload Identity Pool did not propagate after retries. Please wait a minute and try again.');
       }
-      const defaultPolicy = {
-        bindings: [{
-          role: 'roles/iam.workloadIdentityUser',
-          members: [member]
-        }]
-      };
-      await gcpApiFetch(
-        `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}:setIamPolicy`,
-        token,
-        {
-          method: 'POST',
-          body: JSON.stringify({ policy: defaultPolicy })
-        }
-      );
-      return;
+      throw new Error(`setIamPolicy failed for ${saEmail}: ${e.message}. No fallback applied — existing bindings preserved.`);
     }
   }
 };

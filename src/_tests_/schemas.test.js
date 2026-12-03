@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validate } from '../guardrails/validate';
-import { SCHEMAS, parseServiceAccountJson } from '../framework/infra-setup/schemas';
+import { SCHEMAS } from '../framework/infra-setup/schemas';
 
 const projectIdSchema = { projectId: SCHEMAS.projectId };
 const githubPatSchema = { githubPat: SCHEMAS.githubPat };
@@ -80,40 +80,3 @@ describe('SCHEMAS.vmMachineType', () => {
   });
 });
 
-describe('parseServiceAccountJson', () => {
-  const validKey = JSON.stringify({
-    type: 'service_account',
-    project_id: 'agentbase-staging',
-    private_key_id: 'abc123',
-    private_key: '-----BEGIN PRIVATE KEY-----\nMII\n-----END PRIVATE KEY-----\n',
-    client_email: 'sa@agentbase-staging.iam.gserviceaccount.com',
-    client_id: '123456789',
-  });
-
-  it('parses a valid service account key', () => {
-    const result = parseServiceAccountJson(validKey);
-    expect(result.error).toBeUndefined();
-    expect(result.parsed.project_id).toBe('agentbase-staging');
-    expect(result.parsed.client_email).toBe('sa@agentbase-staging.iam.gserviceaccount.com');
-  });
-
-  it('rejects non-JSON input', () => {
-    const result = parseServiceAccountJson('<html>404 page</html>');
-    expect(result.error).toBe('Service account key is not valid JSON');
-  });
-
-  it('rejects JSON missing client_email', () => {
-    const result = parseServiceAccountJson(JSON.stringify({ project_id: 'x', private_key: 'y' }));
-    expect(result.error).toBe('Service account key is missing client_email');
-  });
-
-  it('rejects JSON missing private_key', () => {
-    const result = parseServiceAccountJson(JSON.stringify({ project_id: 'x', client_email: 'a@b.c' }));
-    expect(result.error).toBe('Service account key is missing private_key');
-  });
-
-  it('rejects empty input', () => {
-    expect(parseServiceAccountJson('').error).toBe('Service account JSON is required');
-    expect(parseServiceAccountJson(undefined).error).toBe('Service account JSON is required');
-  });
-});

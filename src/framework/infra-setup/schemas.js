@@ -1,7 +1,7 @@
 /**
  * Guardrail schemas for the infra-setup wizard.
  *
- * Deep module: one interface (SCHEMAS + parseServiceAccountJson), the validation
+ * Deep module: one interface (SCHEMAS), the validation
  * rules for every wizard input live here so callers never re-invent formats.
  * Every user-input write in the wizard must pass `validate(data, SCHEMAS.x)`
  * before any network/Firestore call.
@@ -59,24 +59,3 @@ export const SCHEMAS = {
  * parsed object, or an error message. Use before storing the key or using it
  * for token exchange.
  */
-export const parseServiceAccountJson = (raw) => {
-  if (typeof raw !== 'string' || !raw.trim()) {
-    return { error: 'Service account JSON is required' };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { error: 'Service account key is not valid JSON' };
-  }
-  if (!parsed.client_email || typeof parsed.client_email !== 'string') {
-    return { error: 'Service account key is missing client_email' };
-  }
-  if (!parsed.private_key || typeof parsed.private_key !== 'string') {
-    return { error: 'Service account key is missing private_key' };
-  }
-  if (!parsed.project_id || typeof parsed.project_id !== 'string') {
-    return { error: 'Service account key is missing project_id' };
-  }
-  return { parsed };
-};
