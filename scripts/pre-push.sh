@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Pre-push hook: scan for leaked secrets before pushing
-# Install: ln -sf ../../pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+# Install (run from repo root — a broken symlink makes git silently skip the
+# hook entirely, so use an absolute target):
+#   ln -sf "$(pwd)/scripts/pre-push.sh" .git/hooks/pre-push && chmod +x .git/hooks/pre-push
 
 set -euo pipefail
 
@@ -8,15 +10,13 @@ RED='\033[0;31m'
 YELLOW='\033[0;33m'
 NC='\033[0m'
 
-SECRET_PATTERNS=(
-  'GITHUB_PAT[_=]ghp_[a-zA-Z0-9]{36}'
-  'GITHUB_PAT[_=]github_pat_[a-zA-Z0-9_]{80,}'
-  'CLIENT_SECRET[_=][a-zA-Z0-9]{32,}'
-  'FIREBASE_API_KEY[_=]AIza[a-zA-Z0-9_-]{35}'
-  'SERVICE_ACCOUNT.*"private_key"'
-  '-----BEGIN (RSA |EC )?PRIVATE KEY-----'
-  'AKIA[0-9A-Z]{16}'
-)
+# Regex definitions live in scripts/secret-patterns.txt so this scanner file
+# stays fully in its own scan scope (a secret hidden inside the hook must not
+# push unflagged; only the definitions file is excluded, by name).
+SECRET_PATTERNS=()
+while IFS= read -r line; do
+  [ -n "$line" ] && SECRET_PATTERNS+=("$line")
+done < scripts/secret-patterns.txt
 
 FOUND=0
 
@@ -24,12 +24,12 @@ FOUND=0
 # array contains regex DEFINITIONS (e.g. 'SERVICE_ACCOUNT.*"private_key"')
 # that match their own text — the hook must not flag its own detection rules.
 # It carries no secrets; gate changes are CODEOWNERS-protected and reviewed.
-DIFF=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -v '^scripts/pre-push\.sh$' || true)
+DIFF=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
 if [ -z "$DIFF" ]; then
-  DIFF=$(git diff --name-only --diff-filter=ACM HEAD..HEAD@{1} 2>/dev/null | grep -v '^scripts/pre-push\.sh$' || true)
+  DIFF=$(git diff --name-only --diff-filter=ACM HEAD..HEAD@{1} 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
 fi
 if [ -z "$DIFF" ]; then
-  DIFF=$(git diff --name-only 2>/dev/null | grep -v '^scripts/pre-push\.sh$' || true)
+  DIFF=$(git diff --name-only 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
 fi
 
 for pattern in "${SECRET_PATTERNS[@]}"; do
@@ -115,7 +115,10 @@ AUDIT_OUT=$(printf '%s' "$PROMPT" | timeout 600 opencode run --attach "$OPENCODE
 
 printf '%s\n' "$AUDIT_OUT" | tee .scratch/last-security-audit.md
 
-if ! printf '%s\n' "$AUDIT_OUT" | grep -q '^VERDICT: PASS$'; then
+# The verdict is the agent contract's FINAL line only — grep -q would accept
+# a planted "VERDICT: PASS" echoed anywhere in attacker-authored diff content.
+LAST_LINE=$(printf '%s\n' "$AUDIT_OUT" | tail -n1)
+if [ "$LAST_LINE" != "VERDICT: PASS" ]; then
   echo ""
   echo "BLOCKED: AI security audit did not pass. Review .scratch/last-security-audit.md."
   echo "Attach that report to the PR description; fix CRITICAL/HIGH findings before pushing."
