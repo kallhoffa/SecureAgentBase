@@ -20,10 +20,9 @@ done < scripts/secret-patterns.txt
 
 FOUND=0
 
-# Check staged files. Exclude the scanner itself: this file's SECRET_PATTERNS
-# array contains regex DEFINITIONS (e.g. 'SERVICE_ACCOUNT.*"private_key"')
-# that match their own text — the hook must not flag its own detection rules.
-# It carries no secrets; gate changes are CODEOWNERS-protected and reviewed.
+# Check staged files. The regex definitions live in scripts/secret-patterns.txt
+# (excluded by name below) so this hook file stays fully within its own scan
+# scope. Gate changes are CODEOWNERS-protected and owner-reviewed.
 DIFF=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
 if [ -z "$DIFF" ]; then
   DIFF=$(git diff --name-only --diff-filter=ACM HEAD..HEAD@{1} 2>/dev/null | grep -v '^scripts/secret-patterns\.txt$' || true)
