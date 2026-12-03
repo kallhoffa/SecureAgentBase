@@ -51,8 +51,10 @@ for pattern in "${SECRET_PATTERNS[@]}"; do
   fi
 done
 
-# Also scan .env files specifically
-for envfile in $(echo "$DIFF" | grep -E '\.env(\..+)?$' 2>/dev/null || true); do
+# Also scan .env files specifically. Example/template env files document
+# placeholder values (your_staging_api_key) and are not secrets — the
+# keyword scan must not false-positive on the repo's own documentation.
+for envfile in $(echo "$DIFF" | grep -E '\.env(\..+)?$' 2>/dev/null | grep -vE '\.env\.example$' || true); do
   if [ -f "$envfile" ]; then
     LINE_MATCHES=$(grep -nE '(GITHUB_PAT|CLIENT_SECRET|SERVICE_ACCOUNT|private_key|API_KEY|BOT_TOKEN)' "$envfile" 2>/dev/null || true)
     if [ -n "$LINE_MATCHES" ]; then
