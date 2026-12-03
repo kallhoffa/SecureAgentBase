@@ -1,6 +1,6 @@
 ---
 description: Adversarial security auditor for pre-push and pre-release gates. Read-only; never edits code or runs shell commands.
-mode: subagent
+mode: primary
 model: opencode-go/glm-5.3
 permission:
   edit: deny
