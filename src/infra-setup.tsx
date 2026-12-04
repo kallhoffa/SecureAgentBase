@@ -1590,10 +1590,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     const accountId = accountName?.split('/').pop();
     if (!accountId || !token || !targetEmail) return false;
     try {
-      const policyResp = await fetch(`https://cloudbilling.googleapis.com/v1/billingAccounts/${accountId}:getIamPolicy`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ options: { requestedPolicyVersion: 3 } })
+      // GET, not POST: Cloud Billing's CORS allowlist permits only GET on
+      // getIamPolicy from browsers (probed empirically 2026-12-04).
+      const policyResp = await fetch(`https://cloudbilling.googleapis.com/v1/billingAccounts/${accountId}:getIamPolicy?options.requestedPolicyVersion=3`, {
+        headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!policyResp.ok) {
         console.log('grantUserBillingAccountRole: getIamPolicy failed', policyResp.status);

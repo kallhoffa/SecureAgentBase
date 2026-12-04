@@ -401,7 +401,7 @@ export const smRemoveSecretMember = async (token: string, projectId: string, sec
     if (/404|NOT_FOUND/i.test(e.message || '')) return false; // secret absent
     throw e; // exists but unreadable, or transient — the policy read decides
   }
-  const policy: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token, { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) });
+  const policy: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy?options.requestedPolicyVersion=3`, token);
   const bindings = policy.bindings || [];
   const matching = bindings.filter(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
@@ -415,7 +415,7 @@ export const smRemoveSecretMember = async (token: string, projectId: string, sec
     method: 'POST',
     body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } }),
   });
-  const verify: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token, { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) });
+  const verify: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy?options.requestedPolicyVersion=3`, token);
   const stillPresent = (verify.bindings || []).some(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
   );
@@ -424,10 +424,13 @@ export const smRemoveSecretMember = async (token: string, projectId: string, sec
 };
 
 export const smSetSecretAccess = async (token: string, projectId: string, secretId: string, members: string[]) => {
+  // GET, not POST: Secret Manager's CORS allowlist permits only GET on
+  // :getIamPolicy from browsers (probed empirically 2026-12-04 — the POST
+  // form dies as a TypeError 'Failed to fetch' and broke the wizard e2e in
+  // v1.5.13/v1.5.14). The version-3 request rides a query param instead.
   const policy = await gcpApiFetch(
-    `${SM_BASE}/projects/${projectId}/secrets/${secretId}:getIamPolicy`,
-    token,
-    { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
+    `${SM_BASE}/projects/${projectId}/secrets/${secretId}:getIamPolicy?options.requestedPolicyVersion=3`,
+    token
   );
   const bindings = policy.bindings || [];
   // Merge into an UNCONDITIONAL binding only (auditor round 14): a
