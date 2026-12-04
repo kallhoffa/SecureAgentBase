@@ -504,16 +504,21 @@ export const smRemoveSecretMember = async (
   // conflict must propagate, not read as success.
   const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`);
   const bindings = policy.bindings || [];
-  const binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor');
-  if (!binding || !binding.members.includes(member)) return false;
-  binding.members = binding.members.filter((m: string) => m !== member);
-  if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+  // Multiple bindings for the same role are legal (conditional grants) —
+  // process EVERY matching binding, not the first (auditor round 10).
+  const matching = bindings.filter(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (matching.length === 0) return false;
+  for (const binding of matching) {
+    binding.members = binding.members.filter((m: string) => m !== member);
+    if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+  }
   await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, {
     method: 'POST',
     body: { policy: { bindings, etag: policy.etag } },
   });
-  // Verify: a lost update (etag conflict swallowed upstream) must not pass
-  // as a completed removal.
+  // Verify unconditionally: a lost update must not pass as completed.
   const verify: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`);
   const stillPresent = (verify.bindings || []).some(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)

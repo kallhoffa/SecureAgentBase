@@ -21,6 +21,7 @@ import {
   smWriteSecret,
   smFetchSecret,
   smRemoveSecretMember,
+  smSetSecretAccess,
   smMember,
 } from '../lib/gcp.js';
 import { setupFirebaseProject } from '../lib/firebase.js';
@@ -274,6 +275,25 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   const runtimeSa = await createServiceAccount(auth, projectId, runtimeAccountId, 'SecureAgent VM Runtime');
   config.runtimeSaEmail = runtimeSa.email;
   info(`  Runtime SA created: ${runtimeSa.email}`);
+  // Re-assert the runtime SA's per-secret bindings on every init (auditor
+  // round 10): a rerun that omits a secret value skips that secret's write
+  // step, and the migration above just stripped the legacy member — without
+  // this, the VM's boot fetch 403s. Idempotent merge via smSetSecretAccess;
+  // 404 (secret not created yet) is a clean skip.
+  for (const secretId of ['github-pat', 'discord-bot-token']) {
+    try {
+      const members = [`serviceAccount:${runtimeSa.email}`];
+      const opEmail = await auth.getClientEmail();
+      if (opEmail) members.push(smMember(opEmail));
+      await smSetSecretAccess(auth, projectId, secretId, members);
+      info(`  Runtime SA bound to secret ${secretId}`);
+    } catch (e: any) {
+      if (!/404|NOT_FOUND/i.test(e.message || '')) {
+        warn(`  Could not re-bind runtime SA to ${secretId}: ${e.message}`);
+      }
+    }
+  }
+
   // NO project-level grant: binding secretAccessor at projects/ would let the
   // VM's metadata identity read EVERY secret in the user's (possibly existing)
   // project. Access is bound per-secret by smWriteSecret via buildSmMembers.

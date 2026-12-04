@@ -1689,14 +1689,18 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     if (!policyResp.ok) throw new Error('Migration failed: could not read project IAM policy');
     const policy = await policyResp.json();
     const bindings = policy.bindings || [];
+    // Every binding for each role — conditional grants create multiple
+    // bindings per role and a find()-first scan misses the later ones
+    // (auditor round 10).
     let changed = false;
     for (const role of LEGACY_ROLES) {
-      const binding = bindings.find((b) => b.role === role);
-      if (binding && (binding.members || []).includes(member)) {
-        binding.members = binding.members.filter((m) => m !== member);
-        if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
-        changed = true;
-        log(`Revoked legacy grant ${role}`);
+      for (const binding of bindings.filter((b) => b.role === role)) {
+        if ((binding.members || []).includes(member)) {
+          binding.members = binding.members.filter((m) => m !== member);
+          if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+          changed = true;
+          log(`Revoked legacy grant ${role}`);
+        }
       }
     }
     if (changed) {
@@ -1709,19 +1713,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         }
       );
       if (!setResp.ok) throw new Error('Migration failed: setIamPolicy rejected (concurrent change? re-run)');
-
-      // Verify — returning without checking would let a lost update pass.
-      const verifyResp = await fetch(
-        `https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:getIamPolicy`,
-        { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
-      );
-      const verify = await verifyResp.json();
-      const survivors = (verify.bindings || []).filter(
-        (b) => LEGACY_ROLES.includes(b.role) && (b.members || []).includes(member)
-      );
-      if (survivors.length > 0) {
-        throw new Error('Migration failed: legacy bindings survived: ' + survivors.map((b) => b.role).join(', '));
-      }
+    }
+    // Verify UNCONDITIONALLY: even when nothing changed, a read must prove
+    // no matching binding exists — a skipped verification is a silent pass.
+    const verifyResp = await fetch(
+      `https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:getIamPolicy`,
+      { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+    );
+    if (!verifyResp.ok) throw new Error('Migration failed: could not re-read the project IAM policy');
+    const verify = await verifyResp.json();
+    const survivors = (verify.bindings || []).filter(
+      (b) => LEGACY_ROLES.includes(b.role) && (b.members || []).includes(member)
+    );
+    if (survivors.length > 0) {
+      throw new Error('Migration failed: legacy bindings survived: ' + survivors.map((b) => b.role).join(', '));
     }
 
     // Stale TokenCreator binding on the SA — the legacy flow bound
@@ -1734,7 +1739,12 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:getIamPolicy`,
       { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
     );
-    if (saPolicyResp.ok) {
+    // Fail closed on an unreadable SA policy (auditor round 10): skipping
+    // the check silently leaves the manager able to impersonate the runtime SA.
+    if (!saPolicyResp.ok) {
+      throw new Error('Migration failed: could not read the runtime SA policy (' + saPolicyResp.status + ')');
+    }
+    {
       const saPolicy = await saPolicyResp.json();
       const saBindings = saPolicy.bindings || [];
       const tcBindings = saBindings.filter(
