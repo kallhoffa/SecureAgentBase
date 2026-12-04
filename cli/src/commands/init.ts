@@ -19,6 +19,7 @@ import {
   cleanupVmByName,
   smWriteSecret,
   smFetchSecret,
+  smRemoveSecretMember,
   smMember,
 } from '../lib/gcp.js';
 import { setupFirebaseProject } from '../lib/firebase.js';
@@ -218,6 +219,14 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
         );
       }
       info('  Verified: no legacy project-wide bindings remain.');
+    }
+    // Strip the legacy SA's per-secret accessors too: smSetSecretAccess only
+    // merges, so earlier writes leave the stale member in place. The legacy
+    // VM is destroyed later in this run — its identity gets nothing.
+    const legacyMember = `serviceAccount:${legacySaEmail}`;
+    for (const secretId of ['github-pat', 'discord-bot-token']) {
+      const removed = await smRemoveSecretMember(auth, projectId, secretId, legacyMember).catch(() => false);
+      if (removed) info(`  Removed legacy SA access from secret ${secretId}`);
     }
   }
 
@@ -505,10 +514,11 @@ async function stepGitHub(auth: AuthClient, config: any, args: InitArgs): Promis
 async function buildSmMembers(auth: AuthClient, config: any): Promise<string[]> {
   const members: string[] = [];
   // The VM boots as the RUNTIME SA — it must hold the per-secret binding or
-  // boot-time fetch_sm_secret calls 403. config.saEmail (legacy manager SA)
-  // stays in the list when present so re-runs on older projects keep working.
+  // boot-time fetch_sm_secret calls 403. The legacy manager SA is
+  // deliberately EXCLUDED (auditor round 6): re-adding it would re-grant a
+  // defused identity access to the boot secrets; its VM is destroyed by this
+  // run anyway. The migration block strips any stale per-secret binding.
   if (config.runtimeSaEmail) members.push(`serviceAccount:${config.runtimeSaEmail}`);
-  if (config.saEmail) members.push(`serviceAccount:${config.saEmail}`);
   try {
     const email = await auth.getClientEmail();
     if (email) members.push(smMember(email));

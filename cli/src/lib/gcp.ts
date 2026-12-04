@@ -488,6 +488,35 @@ export const smWriteSecret = async (
   return secretName;
 };
 
+/**
+ * Etag-aware per-secret member removal (migration): smSetSecretAccess only
+ * merges, so legacy members from earlier writes persist until explicitly
+ * stripped. Tolerates a not-yet-created secret (404) with a false return.
+ */
+export const smRemoveSecretMember = async (
+  auth: AuthClient,
+  projectId: string,
+  secretId: string,
+  member: string
+): Promise<boolean> => {
+  let policy: any;
+  try {
+    policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}/getIamPolicy`);
+  } catch {
+    return false; // secret does not exist yet
+  }
+  const bindings = policy.bindings || [];
+  const binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor');
+  if (!binding || !binding.members.includes(member)) return false;
+  binding.members = binding.members.filter((m: string) => m !== member);
+  if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+  await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}/setIamPolicy`, {
+    method: 'POST',
+    body: { policy: { bindings, etag: policy.etag } },
+  });
+  return true;
+};
+
 // Read the latest version on demand (decision #7). Used for re-runs that need
 // the in-memory value (e.g. re-validate a PAT). Returns null if the secret
 // does not exist (404) so callers can fall back to a prompt.
