@@ -52,6 +52,16 @@ Keep it current: when the auditor or CI catches a new anti-pattern, add the inva
     Docker images pin exact tags, npm installs in the bundle pipeline come from the
     committed lockfile via `npm ci --ignore-scripts`.
 
+## Corrections
+
+- **serial-port-enable stays FALSE; boot logs are read via
+  getSerialPortOutput** (2026-12-05): the interactive serial console
+  endpoint (`/serialPort?port=1`) does require the flag — that dependency
+  is why v1.5.13-v1.5.15 briefly forced it TRUE. The correct resolution was
+  to switch every reader (wizard completion polling and the e2e suite) to
+  the read-only `getSerialPortOutput` endpoint, which needs no flag and
+  leaves interactive serial login disabled.
+
 ## Process
 
 12. **`main` is protected** (PR + 10 required checks; direct pushes rejected, admins

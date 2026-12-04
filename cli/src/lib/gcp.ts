@@ -397,7 +397,7 @@ export async function fetchVmLogs(
 ): Promise<string> {
   const result = await gcpFetch(
     auth,
-    `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`
+    `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`
   );
   return (result.contents || '').split('\n').map((l: string) => atob(l)).join('\n');
 }
