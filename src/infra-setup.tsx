@@ -1668,6 +1668,92 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     return false;
   };
 
+  // External security audit: removing the grant CODE does not revoke live
+  // bindings on SAs created before this change. Etag-aware migration that
+  // removes and VERIFIES the legacy project-wide roles on the runtime SA,
+  // plus the stale self-TokenCreator binding from the old grant flow.
+  const revokeLegacyRuntimeRoles = async (token, gcpProjectId, saEmail, log) => {
+    const LEGACY_ROLES = [
+      'roles/compute.instanceAdmin.v1',
+      'roles/serviceusage.serviceUsageAdmin',
+      'roles/iam.serviceAccountUser',
+      'roles/iam.serviceAccountTokenCreator',
+      'roles/secretmanager.secretAccessor',
+    ];
+    const member = `serviceAccount:${saEmail}`;
+
+    const policyResp = await fetch(
+      `https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:getIamPolicy`,
+      { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+    );
+    if (!policyResp.ok) throw new Error('Migration failed: could not read project IAM policy');
+    const policy = await policyResp.json();
+    const bindings = policy.bindings || [];
+    let changed = false;
+    for (const role of LEGACY_ROLES) {
+      const binding = bindings.find((b) => b.role === role);
+      if (binding && (binding.members || []).includes(member)) {
+        binding.members = binding.members.filter((m) => m !== member);
+        if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+        changed = true;
+        log(`Revoked legacy grant ${role}`);
+      }
+    }
+    if (changed) {
+      const setResp = await fetch(
+        `https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:setIamPolicy`,
+        {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+        }
+      );
+      if (!setResp.ok) throw new Error('Migration failed: setIamPolicy rejected (concurrent change? re-run)');
+
+      // Verify — returning without checking would let a lost update pass.
+      const verifyResp = await fetch(
+        `https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:getIamPolicy`,
+        { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+      );
+      const verify = await verifyResp.json();
+      const survivors = (verify.bindings || []).filter(
+        (b) => LEGACY_ROLES.includes(b.role) && (b.members || []).includes(member)
+      );
+      if (survivors.length > 0) {
+        throw new Error('Migration failed: legacy bindings survived: ' + survivors.map((b) => b.role).join(', '));
+      }
+    }
+
+    // Stale self-TokenCreator from grantAgentSaTokenCreator (SA-level policy).
+    try {
+      const saPolicyResp = await fetch(
+        `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:getIamPolicy`,
+        { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+      );
+      if (saPolicyResp.ok) {
+        const saPolicy = await saPolicyResp.json();
+        const saBindings = saPolicy.bindings || [];
+        const tc = saBindings.find((b) => b.role === 'roles/iam.serviceAccountTokenCreator');
+        if (tc && (tc.members || []).includes(member)) {
+          tc.members = tc.members.filter((m) => m !== member);
+          if (tc.members.length === 0) saBindings.splice(saBindings.indexOf(tc), 1);
+          else if (tc.members.length === 0) saBindings.splice(saBindings.indexOf(tc), 1);
+          await fetch(
+            `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:setIamPolicy`,
+            {
+              method: 'POST',
+              headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag } })
+            }
+          );
+          log('Revoked stale self-TokenCreator binding');
+        }
+      }
+    } catch (e) {
+      console.warn('Self-TokenCreator migration skipped:', e.message);
+    }
+  };
+
   const deleteExistingServiceAccountKeys = async (token, gcpProjectId, saEmail) => {
     const listResp = await fetch(`https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}/keys`, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -1740,6 +1826,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       // serviceAccountTokenCreator, secretmanager.secretAccessor) were
       // capability with no consumer: a prompt-injected agent on the VM could
       // exercise all of them.
+      setSaAutoProgress('Revoking any legacy project-wide grants on the runtime SA...');
+      await revokeLegacyRuntimeRoles(token, targetProjectId, saEmail, (m) => setSaAutoProgress(m));
       setSaAutoProgress('Runtime SA ready (identity-only, per-secret access)...');
 
       // Identity-only agent service account: no key file is generated. The

@@ -542,3 +542,13 @@ export async function revokeRole(
   }
   return false;
 }
+
+/** Read a single service account's own IAM policy (who can act as it). */
+export async function gcpGetServiceAccountPolicy(
+  auth: AuthClient,
+  projectId: string,
+  accountId: string
+): Promise<{ bindings?: Array<{ role: string; members?: string[] }> }> {
+  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}:getIamPolicy`;
+  return gcpFetch(auth, url, { method: 'POST' });
+}

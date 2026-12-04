@@ -11,6 +11,7 @@ import {
   grantRole,
   revokeRole,
   gcpGetIamPolicy,
+  gcpGetServiceAccountPolicy,
   grantRoleOnServiceAccount,
   createVm,
   deleteVm,
@@ -257,10 +258,29 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // attaches (same requirement as the manager SA above).
   const runtimeOperatorEmail = await auth.getClientEmail();
   if (runtimeOperatorEmail) {
-    await grantRoleOnServiceAccount(auth, projectId, runtimeAccountId, smMember(runtimeOperatorEmail), 'roles/iam.serviceAccountUser').catch((e: any) => {
-      warn(`Could not grant roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}: ${e.message}`);
-    });
-    info(`  Granted roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}`);
+    // Verified, not assumed (auditor finding): if the grant fails and the
+    // operator does not ALREADY hold serviceAccountUser on the runtime SA,
+    // VM creation dies later with SERVICE_ACCOUNT_ACCESS_DENIED. Check the
+    // SA-level policy and fail here with the actual cause instead.
+    let granted = false;
+    try {
+      await grantRoleOnServiceAccount(auth, projectId, runtimeAccountId, smMember(runtimeOperatorEmail), 'roles/iam.serviceAccountUser');
+      granted = true;
+      info(`  Granted roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}`);
+    } catch (e: any) {
+      const saPolicy = await gcpGetServiceAccountPolicy(auth, projectId, runtimeAccountId);
+      const binding = (saPolicy.bindings || []).find((b: any) => b.role === 'roles/iam.serviceAccountUser');
+      const alreadyHolds = binding?.members?.includes(`user:${runtimeOperatorEmail}`) ||
+        binding?.members?.includes(smMember(runtimeOperatorEmail)) || false;
+      if (!alreadyHolds) {
+        throw new CLIError(
+          `Could not grant roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail} ` +
+          `and the operator does not already hold it: ${e.message}. ` +
+          'Fix IAM permissions and re-run init — VM creation would fail with SERVICE_ACCOUNT_ACCESS_DENIED.'
+        );
+      }
+      info(`  Operator already holds roles/iam.serviceAccountUser on ${runtimeSa.email}`);
+    }
   } else {
     warn('Could not identify the operator — VM creation may fail with SERVICE_ACCOUNT_ACCESS_DENIED unless the caller already holds serviceAccountUser on the runtime SA.');
   }
