@@ -433,7 +433,7 @@ export const smSetSecretAccess = async (token: string, projectId: string, secret
   await gcpApiFetch(
     `${SM_BASE}/projects/${projectId}/secrets/${secretId}:setIamPolicy`,
     token,
-    { method: 'POST', body: JSON.stringify({ policy: { bindings, etag: policy.etag } }) }
+    { method: 'POST', body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } }) }
   );
 };
 

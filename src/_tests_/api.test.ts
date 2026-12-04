@@ -286,12 +286,16 @@ describe('smSetSecretAccess', () => {
 
     const [getUrl, getInit] = fetchMock.mock.calls[0];
     expect(getUrl).toBe('https://secretmanager.googleapis.com/v1/projects/p-1/secrets/github-pat:getIamPolicy');
-    expect((getInit as any).method).toBe('GET');
+    // POST (not GET): requestedPolicyVersion 3 must ride the body so
+    // conditional bindings survive the read-modify-write cycle.
+    expect((getInit as any).method).toBe('POST');
+    expect(JSON.parse((getInit as any).body).options.requestedPolicyVersion).toBe(3);
 
     const [setUrl, setInit] = fetchMock.mock.calls[1];
     expect(setUrl).toBe('https://secretmanager.googleapis.com/v1/projects/p-1/secrets/github-pat:setIamPolicy');
     const body = JSON.parse((setInit as any).body);
     expect(body.policy.etag).toBe('ETAG1');
+    expect(body.policy.version).toBe(3);
     const accessor = body.policy.bindings.find((b) => b.role === 'roles/secretmanager.secretAccessor');
     expect(accessor.members).toEqual([
       'serviceAccount:sa@x.iam.gserviceaccount.com',
