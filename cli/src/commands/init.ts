@@ -252,6 +252,31 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // NO project-level grant: binding secretAccessor at projects/ would let the
   // VM's metadata identity read EVERY secret in the user's (possibly existing)
   // project. Access is bound per-secret by smWriteSecret via buildSmMembers.
+  //
+  // Migration for v1.5.11-era installs: this branch's predecessor granted the
+  // runtime SA a PROJECT-WIDE secretAccessor. Revoke it (etag-aware) and
+  // verify — a reused SA must not carry forward the over-broad binding.
+  try {
+    const removed = await revokeRole(auth, projectId, `serviceAccount:${runtimeSa.email}`, 'roles/secretmanager.secretAccessor');
+    if (removed) {
+      info('  Revoked legacy project-wide secretAccessor from the runtime SA');
+      const policy = await gcpGetIamPolicy(auth, projectId);
+      const member = `serviceAccount:${runtimeSa.email}`;
+      const survivor = (policy.bindings || []).some(
+        (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+      );
+      if (survivor) {
+        throw new CLIError(
+          'The runtime SA still holds a project-wide secretAccessor after revocation — ' +
+          'fix IAM permissions (setIamPolicy) and re-run init. Per-secret bindings must be the only access.'
+        );
+      }
+      info('  Verified: runtime SA holds no project-level accessor.');
+    }
+  } catch (e) {
+    if (e instanceof CLIError) throw e;
+    throw new CLIError(`Could not migrate the runtime SA (${runtimeSa.email}): ${(e as Error).message}`);
+  }
   info('  Runtime SA holds no project-level roles; access is bound per secret at write time');
 
   // GCE requires the VM creator to hold serviceAccountUser on the SA it
