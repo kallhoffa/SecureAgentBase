@@ -510,8 +510,16 @@ export const smRemoveSecretMember = async (
   secretId: string,
   member: string
 ): Promise<boolean> => {
-  // Only a 404 means "secret absent" (auditor round 7) — a 403 or etag
-  // conflict must propagate, not read as success.
+  // Preflight existence: getIamPolicy on a NONEXISTENT secret returns 403
+  // PERMISSION_DENIED (not 404) — tolerance by status alone cannot
+  // distinguish fresh from forbidden. The plain GET returns a clean 404
+  // for absent secrets.
+  try {
+    await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}`);
+  } catch (e: any) {
+    if (/404|NOT_FOUND/i.test(e.message || '')) return false; // secret absent
+    throw e;
+  }
   const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
   const bindings = policy.bindings || [];
   // Multiple bindings for the same role are legal (conditional grants) —
