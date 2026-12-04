@@ -207,7 +207,10 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     // Verify (auditor finding): confirm by re-reading the policy that no
     // legacy binding survived — revokeRole returning false must mean "absent",
     // never "silently skipped".
-    if (revokedAny) {
+    // Verify UNCONDITIONALLY (auditor round 9): revokeRole returning false
+    // must mean the binding was absent everywhere — a first-binding-only scan
+    // bug would otherwise skip verification and report success.
+    {
       const policy = await gcpGetIamPolicy(auth, projectId);
       const member = `serviceAccount:${legacySaEmail}`;
       const survivors = (policy.bindings || [])

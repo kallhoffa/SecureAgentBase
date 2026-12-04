@@ -552,16 +552,23 @@ export async function revokeRole(
   for (let attempt = 0; attempt < 2; attempt++) {
     const policy = await gcpFetch(auth, url, { method: 'POST' });
     const bindings = policy.bindings || [];
-    const existing = bindings.find((b: any) => b.role === role);
-    if (!existing || !existing.members?.includes(member)) return false;
-
-    const filtered = existing.members.filter((m: string) => m !== member);
-    if (filtered.length === 0) {
-      const idx = bindings.indexOf(existing);
-      if (idx >= 0) bindings.splice(idx, 1);
-    } else {
-      existing.members = filtered;
+    // GCP allows MULTIPLE bindings for the same role (e.g. conditional
+    // grants) — a find()-first scan misses later ones and would report
+    // "absent" while the member still holds the role (auditor round 9).
+    const matching = bindings.filter((b: any) => b.role === role && (b.members || []).includes(member));
+    if (matching.length === 0) return false;
+    let removed = false;
+    for (const existing of matching) {
+      const filtered = existing.members.filter((m: string) => m !== member);
+      if (filtered.length === 0) {
+        const idx = bindings.indexOf(existing);
+        if (idx >= 0) bindings.splice(idx, 1);
+      } else {
+        existing.members = filtered;
+      }
+      removed = true;
     }
+    if (!removed) return false;
     try {
       await gcpFetch(
         auth,

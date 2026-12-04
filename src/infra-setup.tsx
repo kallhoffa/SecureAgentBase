@@ -1724,33 +1724,51 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       }
     }
 
-    // Stale self-TokenCreator from grantAgentSaTokenCreator (SA-level policy).
-    try {
-      const saPolicyResp = await fetch(
-        `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:getIamPolicy`,
-        { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+    // Stale TokenCreator binding on the SA — the legacy flow bound
+    // secureagent-manager (NOT the SA itself) as TokenCreator on this SA,
+    // letting the manager impersonate the runtime identity and fetch its
+    // per-secret boot credentials (auditor round 9). Remove every matching
+    // binding, require the write to succeed, and verify.
+    const legacyManagerMember = `serviceAccount:secureagent-manager@${gcpProjectId}.iam.gserviceaccount.com`;
+    const saPolicyResp = await fetch(
+      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:getIamPolicy`,
+      { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+    );
+    if (saPolicyResp.ok) {
+      const saPolicy = await saPolicyResp.json();
+      const saBindings = saPolicy.bindings || [];
+      const tcBindings = saBindings.filter(
+        (b) => b.role === 'roles/iam.serviceAccountTokenCreator' &&
+          (b.members || []).some((m) => m === legacyManagerMember || m === member)
       );
-      if (saPolicyResp.ok) {
-        const saPolicy = await saPolicyResp.json();
-        const saBindings = saPolicy.bindings || [];
-        const tc = saBindings.find((b) => b.role === 'roles/iam.serviceAccountTokenCreator');
-        if (tc && (tc.members || []).includes(member)) {
-          tc.members = tc.members.filter((m) => m !== member);
+      if (tcBindings.length > 0) {
+        for (const tc of tcBindings) {
+          tc.members = (tc.members || []).filter((m) => m !== legacyManagerMember && m !== member);
           if (tc.members.length === 0) saBindings.splice(saBindings.indexOf(tc), 1);
-          else if (tc.members.length === 0) saBindings.splice(saBindings.indexOf(tc), 1);
-          await fetch(
-            `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:setIamPolicy`,
-            {
-              method: 'POST',
-              headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag } })
-            }
-          );
-          log('Revoked stale self-TokenCreator binding');
         }
+        const setResp = await fetch(
+          `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:setIamPolicy`,
+          {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag } })
+          }
+        );
+        if (!setResp.ok) throw new Error('Migration failed: could not write the SA-level policy');
+        const verifyResp = await fetch(
+          `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:getIamPolicy`,
+          { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+        );
+        const verify = await verifyResp.json();
+        const survivors = (verify.bindings || []).filter(
+          (b) => b.role === 'roles/iam.serviceAccountTokenCreator' &&
+            (b.members || []).some((m) => m === legacyManagerMember || m === member)
+        );
+        if (survivors.length > 0) {
+          throw new Error('Migration failed: stale TokenCreator binding survived on the runtime SA');
+        }
+        log('Revoked stale TokenCreator binding (legacy manager)');
       }
-    } catch (e) {
-      console.warn('Self-TokenCreator migration skipped:', e.message);
     }
   };
 
