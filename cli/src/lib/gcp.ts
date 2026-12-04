@@ -459,7 +459,14 @@ export const smAddVersion = async (auth: AuthClient, projectId: string, secretId
 export const smSetSecretAccess = async (auth: AuthClient, projectId: string, secretId: string, members: string[]): Promise<void> => {
   const policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
   const bindings = policy.bindings || [];
-  let binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor');
+  // Merge into an UNCONDITIONAL binding only: a conditional binding makes the
+  // member's access CEL-gated, and the VM's boot fetch fails whenever the
+  // condition is false (auditor round 14). Conditional bindings are left
+  // untouched; if only conditional ones exist, a fresh unconditional binding
+  // is created.
+  let binding = bindings.find(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && !b.condition
+  );
   if (!binding) {
     binding = { role: 'roles/secretmanager.secretAccessor', members: [] };
     bindings.push(binding);
@@ -558,7 +565,7 @@ export async function revokeRole(
 ): Promise<boolean> {
   const url = `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const policy = await gcpFetch(auth, url, { method: 'POST' });
+    const policy = await gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
     const bindings = policy.bindings || [];
     // GCP allows MULTIPLE bindings for the same role (e.g. conditional
     // grants) — a find()-first scan misses later ones and would report
@@ -627,7 +634,7 @@ export async function revokeSaLevelMember(
     }
     try {
       await gcpFetch(auth, `${base}:setIamPolicy`, { method: 'POST', body: { policy: { bindings, etag: policy.etag, version: 3 } } });
-      const verify: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST' });
+      const verify: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
       const survivor = (verify.bindings || []).some(
         (b: any) => b.role === role && (b.members || []).includes(member)
       );

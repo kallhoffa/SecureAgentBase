@@ -562,7 +562,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
     const policyResp = await fetch(gcpApiProjectUrl(projectIdVal, 'getIamPolicy'), {
       method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}` }
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ options: { requestedPolicyVersion: 3 } })
     });
     if (policyResp.ok) {
       const policy = await policyResp.json();
@@ -1590,7 +1591,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     if (!accountId || !token || !targetEmail) return false;
     try {
       const policyResp = await fetch(`https://cloudbilling.googleapis.com/v1/billingAccounts/${accountId}:getIamPolicy`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ options: { requestedPolicyVersion: 3 } })
       });
       if (!policyResp.ok) {
         console.log('grantUserBillingAccountRole: getIamPolicy failed', policyResp.status);
@@ -1631,7 +1634,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         console.log('grantUserBillingRole: fetching IAM policy for', projectId, '(attempt', attempt + 1, ')');
         const policyResp = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`, {
           method: 'POST',
-          headers: { 'Authorization': `Bearer ${gcpAccessToken}` }
+          headers: { 'Authorization': `Bearer ${gcpAccessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ options: { requestedPolicyVersion: 3 } })
         });
         if (!policyResp.ok) {
           const errText = await policyResp.text().catch(() => '');
@@ -1720,7 +1724,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     // no matching binding exists — a skipped verification is a silent pass.
     const verifyResp = await fetch(
       `https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:getIamPolicy`,
-      { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+      { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
     );
     if (!verifyResp.ok) throw new Error('Migration failed: could not re-read the project IAM policy');
     const verify = await verifyResp.json();

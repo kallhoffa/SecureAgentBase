@@ -422,7 +422,9 @@ export const smSetSecretAccess = async (token: string, projectId: string, secret
     { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
   );
   const bindings = policy.bindings || [];
-  let binding = bindings.find((b) => b.role === 'roles/secretmanager.secretAccessor');
+  // Merge into an UNCONDITIONAL binding only (auditor round 14): a
+  // conditional binding would make the VM's boot-secret access CEL-gated.
+  let binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor' && !b.condition);
   if (!binding) {
     binding = { role: 'roles/secretmanager.secretAccessor', members: [] };
     bindings.push(binding);
