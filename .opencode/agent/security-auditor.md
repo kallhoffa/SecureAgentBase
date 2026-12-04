@@ -1,6 +1,6 @@
 ---
 description: Adversarial security auditor for pre-push and pre-release gates. Read-only; never edits code or runs shell commands.
-mode: subagent
+mode: primary
 model: opencode/claude-opus-5-5
 permission:
   edit: deny
