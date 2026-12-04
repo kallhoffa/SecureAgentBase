@@ -387,6 +387,32 @@ export const smAddVersion = async (token: string, projectId: string, secretId: s
   return added.name;
 };
 
+/** Etag-aware per-secret member removal: smSetSecretAccess only merges, so
+ * stale members (e.g. the default compute SA after the runtime identity
+ * takes over) persist until explicitly stripped. */
+export const smRemoveSecretMember = async (token: string, projectId: string, secretId: string, member: string): Promise<boolean> => {
+  let policy: any;
+  try {
+    policy = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token);
+  } catch {
+    return false; // secret absent
+  }
+  const bindings = policy.bindings || [];
+  const matching = bindings.filter(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (matching.length === 0) return false;
+  for (const binding of matching) {
+    binding.members = binding.members.filter((m: string) => m !== member);
+    if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+  }
+  await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, token, {
+    method: 'POST',
+    body: JSON.stringify({ policy: { bindings, etag: policy.etag } }),
+  });
+  return true;
+};
+
 export const smSetSecretAccess = async (token: string, projectId: string, secretId: string, members: string[]) => {
   const policy = await gcpApiFetch(
     `${SM_BASE}/projects/${projectId}/secrets/${secretId}:getIamPolicy`,

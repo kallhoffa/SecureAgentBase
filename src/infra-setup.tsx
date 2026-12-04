@@ -11,7 +11,8 @@ import {
   gcpApiFetch, githubApiFetch, setGitHubVariable, ensureGitHubRepo,
   createWorkloadIdentityPool, createWorkloadIdentityProvider,
   createDeployServiceAccount, grantFirebaseRoles, grantPoolAccessToSA,
-  smWriteSecret
+  smWriteSecret,
+  smRemoveSecretMember
 } from './framework/infra-setup/api';
 import { SCHEMAS } from './framework/infra-setup/schemas';
 import { StepHeader } from './framework/infra-setup/steps';
@@ -2934,7 +2935,27 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     if (gcpConsentEmail) members.push(`user:${gcpConsentEmail}`);
     if (godSaEmail) members.push(`serviceAccount:${godSaEmail}`);
     const projectNumber = await getProjectNumber(token);
-    if (projectNumber) members.push(`serviceAccount:${projectNumber}-compute@developer.gserviceaccount.com`);
+    // The project's default compute SA gets boot-secret access ONLY when it
+    // will actually be the VM identity (legacy/e2e: no signed-in agent SA).
+    // Binding it "just in case" grants every other default-SA workload in
+    // the user's project the GitHub PAT and Discord token (auditor round 11).
+    const usingDefaultComputeIdentity = !godSaEmail && !serviceAccountJson?.client_email;
+    if (usingDefaultComputeIdentity && projectNumber) {
+      members.push(`serviceAccount:${projectNumber}-compute@developer.gserviceaccount.com`);
+    } else if (projectNumber) {
+      // The runtime identity owns the VM: strip any stale default-compute
+      // binding from earlier writes (smSetSecretAccess only merges).
+      const defaultComputeMember = `serviceAccount:${projectNumber}-compute@developer.gserviceaccount.com`;
+      for (const secretId of ['github-pat', 'discord-bot-token']) {
+        try {
+          const removed = await smRemoveSecretMember(token, projectId, secretId, defaultComputeMember);
+          if (removed) log(`Removed default compute SA access from ${secretId}`);
+        } catch (e) {
+          // 404 = secret absent; anything else fails the provision loudly
+          if (!/404|NOT_FOUND/i.test(e.message || '')) throw e;
+        }
+      }
+    }
     if (githubPat || discordBotToken) {
       // The VM boots with a service account and fetches these secrets via the
       // metadata-server identity. If NO ONE has secretAccessor, the VM silently
