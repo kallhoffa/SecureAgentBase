@@ -1677,13 +1677,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   // bindings on SAs created before this change. Etag-aware migration that
   // removes and VERIFIES the legacy project-wide roles on the runtime SA,
   // plus the stale self-TokenCreator binding from the old grant flow.
-  const revokeLegacyRuntimeRoles = async (token, gcpProjectId, saEmail, log) => {
+  const revokeLegacyRuntimeRoles = async (token, gcpProjectId, saEmail, log, extraRoles = []) => {
+    // Wizard-era grants on secureagent@ + CLI-era grants on
+    // secureagent-manager@ — a project touched by both flows carries both
+    // identities' bindings, and each must be defused (auditor round 15).
     const LEGACY_ROLES = [
       'roles/compute.instanceAdmin.v1',
       'roles/serviceusage.serviceUsageAdmin',
       'roles/iam.serviceAccountUser',
       'roles/iam.serviceAccountTokenCreator',
       'roles/secretmanager.secretAccessor',
+      ...extraRoles,
     ];
     const member = `serviceAccount:${saEmail}`;
 
@@ -1865,6 +1869,22 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       // exercise all of them.
       setSaAutoProgress('Revoking any legacy project-wide grants on the runtime SA...');
       await revokeLegacyRuntimeRoles(token, targetProjectId, saEmail, (m) => setSaAutoProgress(m));
+      // The CLI-era identity: projects previously provisioned (or migrated)
+      // by the CLI hold secureagent-manager@ with nine project-wide admin
+      // roles — defuse it here too, before the VM step.
+      setSaAutoProgress('Revoking legacy CLI-era manager grants...');
+      await revokeLegacyRuntimeRoles(
+        token, targetProjectId,
+        `secureagent-manager@${targetProjectId}.iam.gserviceaccount.com`,
+        (m) => setSaAutoProgress(m),
+        [
+          'roles/compute.admin',
+          'roles/billing.projectManager',
+          'roles/iam.workloadIdentityPoolAdmin',
+          'roles/iam.securityAdmin',
+          'roles/firebase.admin',
+        ]
+      );
       // The consent identity must hold serviceAccountUser on the runtime SA
       // to attach it at VM creation (GCE requirement) — previously covered
       // incidentally by the removed project-level grants; now explicit and

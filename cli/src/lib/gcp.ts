@@ -144,7 +144,7 @@ export async function grantRole(
   const setUrl = `https://cloudresourcemanager.googleapis.com/v1/${resource}:setIamPolicy`;
   await gcpFetch(auth, setUrl, {
     method: 'POST',
-    body: { policy: { bindings, etag: policy.etag } },
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
 }
 
@@ -174,7 +174,7 @@ export async function grantRoleOnServiceAccount(
 
   await gcpFetch(auth, `${base}:setIamPolicy`, {
     method: 'POST',
-    body: { policy: { bindings, etag: policy.etag } },
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
 }
 
