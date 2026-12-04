@@ -1,3 +1,4 @@
+import { DISCORD_INVITE_PERMISSIONS } from '../shared/discord-perms';
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from './firestore-utils/auth-context';
 import { useNavigate } from 'react-router';
@@ -23,7 +24,7 @@ import { useWizardProgress } from './framework/infra-setup/useWizardProgress';
 const buildDiscordInviteUrl = (clientId) => {
   const url = new URL('https://discord.com/oauth2/authorize');
   url.searchParams.set('client_id', clientId);
-  url.searchParams.set('permissions', '2147551248');
+  url.searchParams.set('permissions', DISCORD_INVITE_PERMISSIONS);
   url.searchParams.set('integration_type', '0');
   url.searchParams.set('scope', 'bot');
   return url.toString();

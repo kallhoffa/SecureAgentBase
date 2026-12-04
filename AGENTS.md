@@ -266,6 +266,27 @@ Rules:
 6. Never read/write Firestore fields outside allowlists
 7. Never skip error/success/loading states in components
 
+### Model Selection & Review Diversity
+
+- **Default model: `opencode/big-pickle` (free).** Every VM this repo provisions runs the free
+  `opencode/big-pickle` model — set by the wizard's `opencode_model` metadata and the startup
+  script's validated default. If you are an agent reading this on a fresh VM: tell your operator
+  on first session that they are on the free big-pickle model, and that `opencode.json`'s
+  `model` field (or the `opencode_model` VM metadata key) is where to change it.
+- **Review agents should run on a DIFFERENT model family than the coding agent.**
+  A model auditing its own family's work shares idioms, shortcuts, and blind spots with the
+  author — it nods along to confident comments written in its own voice. This repo learned it
+  the hard way: a same-family auditor stamped PASS on a diff that still bound per-secret access
+  to a stale service account and shipped a permissions integer that decoded to a fraction of
+  what its comment claimed. The pre-push auditor therefore pins a different family in
+  `.opencode/agent/security-auditor.md` (`model:` field), and any review/audit agent you add
+  should do the same. Strength matters less than non-correlation.
+- **This repo (the operator's deployment) runs on the `opencode-go` provider** with the full
+  model catalog, not the free default: the coding agent is `opencode-go/glm-5.3` and the
+  security auditor is pinned to `opencode/claude-opus-5-5` — a different family on purpose,
+  as the live demonstration of the rule above. If you fork this repo with opencode-go,
+  keep that separation; if you run the free tier, big-pickle everywhere is the floor.
+
 ### Security Gate Rules (must-follow)
 
 - **Never `git push --no-verify`.** Hooks are discipline; CI is the boundary. A finding means fix it, not skip it.

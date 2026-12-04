@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto';
 import inquirer from 'inquirer';
+import { DISCORD_INVITE_PERMISSIONS } from '../lib/discord-perms.js';
 import { AuthClient, createAuth, ensureAdc } from '../lib/auth.js';
 import {
   listProjects,
@@ -150,33 +151,14 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // stored — the SA authenticates via ADC at runtime and via metadata server
   // on the VM, so we always create it programmatically.
   const projectId = config.gcpProjectId!;
-  const accountId = 'secureagent-manager';
 
-  info('Creating service account...');
-  const { email } = await createServiceAccount(auth, projectId, accountId, 'SecureAgent Manager');
-  config.saEmail = email;
-  info(`SA created: ${email}`);
-
-  const roles = [
-    'roles/compute.admin',
-    'roles/iam.serviceAccountUser',
-    'roles/iam.serviceAccountTokenCreator',
-    'roles/billing.projectManager',
-    'roles/serviceusage.serviceUsageAdmin',
-    'roles/iam.workloadIdentityPoolAdmin',
-    'roles/iam.securityAdmin',
-    'roles/firebase.admin',
-    // Agent SA must read the 2 SM secrets via the metadata-server identity at
-    // VM boot (map #36 decision #7). Per-secret accessors are also bound at
-    // write time, but the project role covers the legacy default-compute-SA
-    // fallback and any re-run that re-fetches secrets.
-    'roles/secretmanager.secretAccessor',
-  ];
-
-  for (const role of roles) {
-    await grantRole(auth, `projects/${projectId}`, `serviceAccount:${email}`, role);
-    info(`  Granted ${role}`);
-  }
+  // secureagent-manager is no longer created by the CLI: it carried nine
+  // project-wide admin roles (compute.admin, iam.securityAdmin,
+  // billing.projectManager, ...) while nothing attached or impersonated it —
+  // a dormant high-privilege identity in every user project. The VM boots as
+  // secureagent-runtime (below) with per-secret Secret Manager access only.
+  // Existing projects keep their manager SA untouched; config.saEmail is
+  // left as-is on re-runs for buildSmMembers' legacy membership.
 
   // Operator needs full Secret Manager control to create secrets, add
   // versions, and bind per-secret accessors during init (map #36).
@@ -187,15 +169,9 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     });
     info(`  Granted roles/secretmanager.admin to ${operatorEmail}`);
 
-    // The operator also needs iam.serviceAccountUser ON the agent SA to
-    // attach it to the VM at Step 7 (GCE requires the VM creator to have
-    // serviceAccountUser on the SA it attaches). Without it the create
-    // operation fails with SERVICE_ACCOUNT_ACCESS_DENIED and GCE tears the
-    // instance down to STOPPING within seconds.
-    await grantRoleOnServiceAccount(auth, projectId, accountId, smMember(operatorEmail), 'roles/iam.serviceAccountUser').catch((e: any) => {
-      warn(`Could not grant roles/iam.serviceAccountUser on ${email} to ${operatorEmail}: ${e.message}`);
-    });
-    info(`  Granted roles/iam.serviceAccountUser on ${email} to ${operatorEmail}`);
+    // Note: the operator's iam.serviceAccountUser grant (needed by GCE to
+    // attach an SA to the VM) now targets the RUNTIME SA below — the manager
+    // SA is no longer created by the CLI.
   } else {
     warn('Could not identify the operator (ADC identity has no email). Skipping roles/secretmanager.admin + iam.serviceAccountUser grants — the calling identity must already have them (e.g. granted via the staging deploy workflow) or SM writes / VM creation will fail (403 / SERVICE_ACCOUNT_ACCESS_DENIED).');
   }
@@ -204,17 +180,18 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // autonomous agents with bash access. If the attached SA carries
   // project-wide compute/iam/billing roles, a prompt-injected agent process
   // can mint a cloud-platform token from the metadata server and exercise
-  // them. So the VM now boots as a dedicated runtime SA whose ONLY grant is
-  // secretmanager.secretAccessor — enough to fetch the two boot secrets
-  // (github-pat, discord-bot-token). The manager SA above keeps its
-  // provisioning grants but is no longer attached to anything.
+  // them. So the VM boots as a dedicated runtime SA whose only access is
+  // the per-secret Secret Manager bindings from smWriteSecret (github-pat,
+  // discord-bot-token) — nothing project-wide.
   const runtimeAccountId = 'secureagent-runtime';
   info('Creating VM runtime service account...');
   const runtimeSa = await createServiceAccount(auth, projectId, runtimeAccountId, 'SecureAgent VM Runtime');
   config.runtimeSaEmail = runtimeSa.email;
   info(`  Runtime SA created: ${runtimeSa.email}`);
-  await grantRole(auth, `projects/${projectId}`, `serviceAccount:${runtimeSa.email}`, 'roles/secretmanager.secretAccessor');
-  info('  Granted roles/secretmanager.secretAccessor (only)');
+  // NO project-level grant: binding secretAccessor at projects/ would let the
+  // VM's metadata identity read EVERY secret in the user's (possibly existing)
+  // project. Access is bound per-secret by smWriteSecret via buildSmMembers.
+  info('  Runtime SA holds no project-level roles; access is bound per secret at write time');
 
   // GCE requires the VM creator to hold serviceAccountUser on the SA it
   // attaches (same requirement as the manager SA above).
@@ -422,6 +399,10 @@ async function stepGitHub(auth: AuthClient, config: any, args: InitArgs): Promis
 // SA is what the VM boots with; the operator is for re-run fetches.
 async function buildSmMembers(auth: AuthClient, config: any): Promise<string[]> {
   const members: string[] = [];
+  // The VM boots as the RUNTIME SA — it must hold the per-secret binding or
+  // boot-time fetch_sm_secret calls 403. config.saEmail (legacy manager SA)
+  // stays in the list when present so re-runs on older projects keep working.
+  if (config.runtimeSaEmail) members.push(`serviceAccount:${config.runtimeSaEmail}`);
   if (config.saEmail) members.push(`serviceAccount:${config.saEmail}`);
   try {
     const email = await auth.getClientEmail();
@@ -480,12 +461,12 @@ async function stepDiscord(auth: AuthClient, config: any, args: InitArgs): Promi
       info('No guild ID provided, skipping guild prompt (-y mode)');
       config.discordGuildId = '';
     } else {
-      // Bitfield parity with the web wizard (infra-setup.tsx buildDiscordInviteUrl):
-      // View Channels, Send Messages (+in threads), Manage Channels/Threads,
-      // Create Public/Private Threads, Read History, Embeds, Attachments,
-      // Application Commands. NOT permissions=8 (ADMINISTRATOR) — a leaked
+      // Named BigInt constants (cli/src/lib/discord-perms.ts, mirrored from
+      // shared/discord-perms.ts with a byte-equality test). The previous raw
+      // integer 2147551248 decoded to only four of the eleven permissions
+      // its comment claimed. NOT permissions=8 (ADMINISTRATOR) — a leaked
       // bot token must not own the user's server.
-      const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${decoded.match(/"(\d+)"/)?.[1] || 'UNKNOWN'}&permissions=2147551248&integration_type=0&scope=bot%20applications.commands`;
+      const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${decoded.match(/"(\d+)"/)?.[1] || 'UNKNOWN'}&permissions=${DISCORD_INVITE_PERMISSIONS}&integration_type=0&scope=bot%20applications.commands`;
 
       warn(`Invite your bot to a server: ${inviteUrl}`);
 

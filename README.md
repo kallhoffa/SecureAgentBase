@@ -1,10 +1,10 @@
 # SecureAgentBase
 
-**The sovereign, guardrailed SDLC for autonomous coding agents.** One command bootstraps a
-locked-down GCP + Firebase + GitHub Actions software factory in *your* cloud account.
-OpenCode agents then build inside a deterministic cage — spec-first skills, validated
-Firestore writes, tested security rules, static security scans, and strict PR gates —
-commanded asynchronously from Discord.
+**Ship from your phone. Trust the pipeline, not the prompt.** One command bootstraps a
+security-hardened GCP + Firebase + GitHub Actions software factory in *your* cloud
+account. OpenCode agents then build through automated proof — spec-first skills,
+validated Firestore writes, tested security rules, static security scans, and strict
+PR gates — commanded asynchronously from Discord.
 
 ```bash
 npm install -g secureagentbase
@@ -14,7 +14,7 @@ secureagentbase init
 If you want AI velocity without AI spaghettiware — and without renting a proprietary
 sandbox to get it — this is the base. Your cloud, your keys, your code.
 
-## The cage, concretely
+## The gates, concretely
 
 - **Guardrails in code** — every Firestore write goes through `src/guardrails/`
   (validation, field allowlists, ownership checks, audit stamps); CI fails on raw writes.

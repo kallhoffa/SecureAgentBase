@@ -12,7 +12,8 @@ rules:
         - "**/*.js"
     message: >-
       Discord invite uses permissions=8 (ADMINISTRATOR). A leaked bot token
-      then owns the user's server. Use the narrow bitfield 2147551248
+      then owns the user's server. Use DISCORD_INVITE_PERMISSIONS from
+      shared/discord-perms.ts (named BigInt bits, unit-tested — never a raw integer)
       (see docs/security-invariants.md §9).
     severity: ERROR
     languages: [regex]
@@ -58,7 +59,7 @@ rules:
     languages: [regex]
 
   - id: curl-pipe-bash
-    pattern-regex: (\bcurl\b|\bwget\b)([^|\n]|\\\n)*(\|\|?\s*)\b(ba|z|da)?sh\b
+    pattern-regex: (\bcurl\b|\bwget\b)([^|\n]|\\\n)*(\|\|?\s*)((sudo|env|nohup|nice|xargs)\s+)*\b(ba|z|da)?sh\b
     paths:
       include:
         - "**/*.sh"
@@ -69,5 +70,42 @@ rules:
       curl piped into bash executes whatever the endpoint serves, pinned
       or not. Replace with a pinned, SHA256-verified download
       (docs/security-invariants.md §10).
+    severity: ERROR
+    languages: [regex]
+
+  - id: project-wide-secret-accessor
+    pattern-regex: grantRole\([^)]*projects/[^)]*secretmanager\.secretAccessor
+    paths:
+      include:
+        - "**/*.ts"
+        - "**/*.tsx"
+    message: >-
+      secretmanager.secretAccessor bound at the projects/ level lets the
+      grantee read EVERY secret in the user's project. Bind per secret via
+      smWriteSecret/buildSmMembers (docs/security-invariants.md §5).
+    severity: ERROR
+    languages: [regex]
+
+  - id: vm-serial-console-login-enabled
+    pattern-regex: serial-port-enable['"][^\n]{0,30}['"]?TRUE
+    paths:
+      include:
+        - "**/*.ts"
+        - "**/*.tsx"
+    message: >-
+      serial-port-enable TRUE turns on interactive serial console login on a
+      public-NAT VM. Boot logs are read via the getSerialPortOutput API, which
+      needs no flag (docs/security-invariants.md).
+    severity: ERROR
+    languages: [regex]
+
+  - id: vm-oslogin-disabled
+    pattern-regex: enable-oslogin['"][^\n]{0,30}['"]?false
+    paths:
+      include:
+        - "**/*.ts"
+        - "**/*.tsx"
+    message: >-
+      OS Login disabled weakens IAM-controlled SSH. Keep enable-oslogin true.
     severity: ERROR
     languages: [regex]
