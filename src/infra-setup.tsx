@@ -1668,126 +1668,6 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     return false;
   };
 
-  const grantGcpRolesProgrammatically = async (token, gcpProjectId, saEmail, userEmail) => {
-    // Minimal role set for the identity-only agent SA (#29): enough to create
-    // the VM, read billing/secret metadata, and impersonate — no project-level
-    // power (firebase.admin / workloadIdentityPoolAdmin / securityAdmin dropped).
-    const roles = [
-      'roles/compute.instanceAdmin.v1',
-      'roles/serviceusage.serviceUsageAdmin',
-      'roles/iam.serviceAccountUser',
-      'roles/iam.serviceAccountTokenCreator',
-      'roles/secretmanager.secretAccessor',
-    ];
-
-    const policyResp = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:getIamPolicy`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-
-    if (!policyResp.ok) {
-      const err = await policyResp.json();
-      throw new Error(err.error?.message || 'Failed to retrieve IAM policy');
-    }
-
-    const policy = await policyResp.json();
-    const bindings = policy.bindings || [];
-
-    roles.forEach(role => {
-      addMemberToBinding(bindings, role, `serviceAccount:${saEmail}`);
-    });
-
-    if (userEmail) {
-      addMemberToBinding(bindings, 'roles/firebase.admin', `user:${userEmail}`);
-      addMemberToBinding(bindings, 'roles/billing.projectManager', `user:${userEmail}`);
-      // Operator needs full Secret Manager control to create secrets, add
-      // versions, and bind per-secret accessors during the VM setup (map #36).
-      addMemberToBinding(bindings, 'roles/secretmanager.admin', `user:${userEmail}`);
-    }
-
-    const setResp = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:setIamPolicy`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
-    });
-
-    if (!setResp.ok) {
-      const err = await setResp.json();
-      throw new Error(err.error?.message || 'Failed to set IAM policy');
-    }
-
-    return policy;
-  };
-
-  const grantAgentSaTokenCreator = async (token, gcpProjectId, godSaEmail) => {
-    const agentSaEmail = `secureagent-manager@${gcpProjectId}.iam.gserviceaccount.com`;
-    const member = `serviceAccount:${agentSaEmail}`;
-
-    const maxAttempts = 6;
-    const initialDelay = 2000;
-
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      try {
-        const policyResp = await fetch(
-          `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(godSaEmail)}:getIamPolicy`,
-          {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}` }
-          }
-        );
-
-        if (!policyResp.ok) {
-          const errBody = await policyResp.text().catch(() => '');
-          if (errBody.includes('404') || policyResp.status === 404) {
-            if (attempt < maxAttempts - 1) {
-              const delay = initialDelay * Math.pow(2, attempt);
-              console.warn(`IAM policy fetch 404 (attempt ${attempt + 1}), retrying in ${delay}ms...`);
-              await new Promise(r => setTimeout(r, delay));
-              continue;
-            }
-          }
-          console.warn('grantAgentSaTokenCreator skipped:', policyResp.status, errBody);
-          return;
-        }
-
-        const policy = await policyResp.json();
-        const bindings = policy.bindings || [];
-        addMemberToBinding(bindings, 'roles/iam.serviceAccountTokenCreator', member);
-
-        const setResp = await fetch(
-          `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(godSaEmail)}:setIamPolicy`,
-          {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${token}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
-          }
-        );
-
-        if (!setResp.ok) {
-          const errBody = await setResp.text().catch(() => '');
-          console.warn('grantAgentSaTokenCreator setIamPolicy skipped:', setResp.status, errBody);
-          return;
-        }
-
-        return;
-      } catch (e) {
-        if (attempt < maxAttempts - 1) {
-          const delay = initialDelay * Math.pow(2, attempt);
-          console.warn(`IAM grant error (attempt ${attempt + 1}), retrying in ${delay}ms...`, e);
-          await new Promise(r => setTimeout(r, delay));
-        } else {
-          console.error('Failed to grant agent SA tokenCreator on God SA:', e);
-        }
-      }
-    }
-  };
-
   const deleteExistingServiceAccountKeys = async (token, gcpProjectId, saEmail) => {
     const listResp = await fetch(`https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}/keys`, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -1851,11 +1731,16 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       const token = gcpAccessToken;
       const saEmail = await createServiceAccountProgrammatically(token, targetProjectId);
       
-      setSaAutoProgress('Assigning IAM permissions (this takes a few seconds)...');
-      await grantGcpRolesProgrammatically(token, targetProjectId, saEmail, gcpConsentEmail || user?.email);
-
-      setSaAutoProgress('Granting agent SA impersonation access...');
-      await grantAgentSaTokenCreator(token, targetProjectId, saEmail);
+      // Identity-only runtime SA (external security audit): the VM this SA
+      // boots holds NOTHING project-wide — the startup script's only GCP
+      // surface is metadata reads and fetch_sm_secret, covered by the
+      // per-secret bindings writeSecretsToSecretManager grants. The former
+      // five project-level grants (compute.instanceAdmin.v1,
+      // serviceusage.serviceUsageAdmin, serviceAccountUser,
+      // serviceAccountTokenCreator, secretmanager.secretAccessor) were
+      // capability with no consumer: a prompt-injected agent on the VM could
+      // exercise all of them.
+      setSaAutoProgress('Runtime SA ready (identity-only, per-secret access)...');
 
       // Identity-only agent service account: no key file is generated. The
       // wizard operates entirely on the operator's Google OAuth token (the
@@ -3129,9 +3014,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
         // Map #36: the VM runs as the identity-only agent SA (cloud-platform
         // scope) so the startup script can fetch the GitHub PAT + Discord
-        // token from Secret Manager via the metadata server. When no agent SA
-        // exists (legacy/e2e), fall back to the project's default compute SA —
-        // it is granted per-secret secretAccessor at write time.
+        // token from Secret Manager via the metadata server. The agent SA
+        // holds per-secret bindings only — no project-level roles. When no
+        // agent SA exists (legacy/e2e), fall back to the project's default
+        // compute SA — it is granted per-secret secretAccessor at write time.
         const vmSaEmail = godSaEmail || serviceAccountJson?.client_email ||
           (projectNumberRef.current ? `${projectNumberRef.current}-compute@developer.gserviceaccount.com` : null);
 

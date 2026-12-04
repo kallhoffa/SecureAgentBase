@@ -10,6 +10,7 @@ import {
   createServiceAccount,
   grantRole,
   revokeRole,
+  gcpGetIamPolicy,
   grantRoleOnServiceAccount,
   createVm,
   deleteVm,
@@ -159,12 +160,15 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // a dormant high-privilege identity in every user project. The VM boots as
   // secureagent-runtime (below) with per-secret Secret Manager access only.
   //
-  // Migration for existing installs: if a legacy manager SA exists (re-run
-  // with an older config), revoke its project-wide grants now. An old VM
-  // from a pre-runtime install may still be attached to it — revoking the
-  // bindings defuses that VM's metadata token too, at the cost of its boot
-  // secret fetch (it is a legacy instance awaiting replacement anyway).
-  if (config.saEmail) {
+  // Migration for existing installs: the legacy manager SA email is derived
+  // from the project ID — never from local config, which may be missing on a
+  // new machine while the project still holds the privileged SA. Revoking
+  // the bindings defuses any still-running pre-runtime VM's metadata token
+  // too (at the cost of its boot secret fetch — it is a legacy instance
+  // awaiting replacement anyway). On fresh projects the SA does not exist
+  // and every revokeRole is a clean no-op.
+  {
+    const legacySaEmail = `secureagent-manager@${projectId}.iam.gserviceaccount.com`;
     const LEGACY_MANAGER_ROLES = [
       'roles/compute.admin',
       'roles/iam.serviceAccountUser',
@@ -181,20 +185,38 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     // leaves a project-wide-privileged SA — possibly still attached to a
     // legacy VM — live in the user's project while init reports success.
     const failed: string[] = [];
+    let revokedAny = false;
     for (const role of LEGACY_MANAGER_ROLES) {
       try {
-        const removed = await revokeRole(auth, projectId, `serviceAccount:${config.saEmail}`, role);
-        if (removed) info(`  Revoked ${role}`);
+        const removed = await revokeRole(auth, projectId, `serviceAccount:${legacySaEmail}`, role);
+        if (removed) { info(`  Revoked ${role}`); revokedAny = true; }
       } catch (e: any) {
         failed.push(`${role}: ${e.message}`);
       }
     }
     if (failed.length > 0) {
       throw new CLIError(
-        'Could not revoke the legacy manager SA roles:\n  ' + failed.join('\n  ') +
+        `Could not revoke the legacy manager SA (${legacySaEmail}) roles:\n  ` + failed.join('\n  ') +
         '\nA legacy service account with project-wide admin roles remains in your project — ' +
         'fix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
       );
+    }
+    // Verify (auditor finding): confirm by re-reading the policy that no
+    // legacy binding survived — revokeRole returning false must mean "absent",
+    // never "silently skipped".
+    if (revokedAny) {
+      const policy = await gcpGetIamPolicy(auth, projectId);
+      const member = `serviceAccount:${legacySaEmail}`;
+      const survivors = (policy.bindings || [])
+        .filter((b: any) => LEGACY_MANAGER_ROLES.includes(b.role) && (b.members || []).includes(member))
+        .map((b: any) => b.role);
+      if (survivors.length > 0) {
+        throw new CLIError(
+          'Legacy manager SA still holds project-wide roles after migration: ' + survivors.join(', ') +
+          '\nFix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
+        );
+      }
+      info('  Verified: no legacy project-wide bindings remain.');
     }
   }
 

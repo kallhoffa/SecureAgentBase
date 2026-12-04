@@ -110,6 +110,14 @@ export async function createServiceAccount(
   }
 }
 
+export async function gcpGetIamPolicy(
+  auth: AuthClient,
+  projectId: string
+): Promise<{ bindings?: Array<{ role: string; members?: string[] }> }> {
+  const url = `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`;
+  return gcpFetch(auth, url, { method: 'POST' });
+}
+
 export async function grantRole(
   auth: AuthClient,
   resource: string,
