@@ -9,6 +9,7 @@ import {
   enableApi,
   createServiceAccount,
   grantRole,
+  revokeRole,
   grantRoleOnServiceAccount,
   createVm,
   deleteVm,
@@ -157,8 +158,33 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // billing.projectManager, ...) while nothing attached or impersonated it —
   // a dormant high-privilege identity in every user project. The VM boots as
   // secureagent-runtime (below) with per-secret Secret Manager access only.
-  // Existing projects keep their manager SA untouched; config.saEmail is
-  // left as-is on re-runs for buildSmMembers' legacy membership.
+  //
+  // Migration for existing installs: if a legacy manager SA exists (re-run
+  // with an older config), revoke its project-wide grants now. An old VM
+  // from a pre-runtime install may still be attached to it — revoking the
+  // bindings defuses that VM's metadata token too, at the cost of its boot
+  // secret fetch (it is a legacy instance awaiting replacement anyway).
+  if (config.saEmail) {
+    const LEGACY_MANAGER_ROLES = [
+      'roles/compute.admin',
+      'roles/iam.serviceAccountUser',
+      'roles/iam.serviceAccountTokenCreator',
+      'roles/billing.projectManager',
+      'roles/serviceusage.serviceUsageAdmin',
+      'roles/iam.workloadIdentityPoolAdmin',
+      'roles/iam.securityAdmin',
+      'roles/firebase.admin',
+      'roles/secretmanager.secretAccessor',
+    ];
+    info('Migrating legacy install: revoking project-wide roles on the old manager SA...');
+    for (const role of LEGACY_MANAGER_ROLES) {
+      await revokeRole(auth, projectId, `serviceAccount:${config.saEmail}`, role).then((removed) => {
+        if (removed) info(`  Revoked ${role}`);
+      }).catch((e: any) => {
+        warn(`  Could not revoke ${role} (continuing): ${e.message}`);
+      });
+    }
+  }
 
   // Operator needs full Secret Manager control to create secrets, add
   // versions, and bind per-secret accessors during init (map #36).

@@ -494,3 +494,43 @@ export const smFetchSecret = async (auth: AuthClient, projectId: string, secretI
     throw e;
   }
 };
+
+/**
+ * Etag-aware IAM role revocation (invariant §6: never write a policy without
+ * its etag). Removes a member from a project-level binding, retrying once on
+ * a 409 conflict so a concurrent policy write cannot cause a lost update.
+ */
+export async function revokeRole(
+  auth: AuthClient,
+  projectId: string,
+  member: string,
+  role: string
+): Promise<boolean> {
+  const url = `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const policy = await gcpFetch(auth, url, { method: 'POST' });
+    const bindings = policy.bindings || [];
+    const existing = bindings.find((b: any) => b.role === role);
+    if (!existing || !existing.members?.includes(member)) return false;
+
+    const filtered = existing.members.filter((m: string) => m !== member);
+    if (filtered.length === 0) {
+      const idx = bindings.indexOf(existing);
+      if (idx >= 0) bindings.splice(idx, 1);
+    } else {
+      existing.members = filtered;
+    }
+    try {
+      await gcpFetch(
+        auth,
+        `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:setIamPolicy`,
+        { method: 'POST', body: { policy: { bindings, etag: policy.etag } } }
+      );
+      return true;
+    } catch (e: any) {
+      if (attempt === 0 && /409|conflict/i.test(e.message || '')) continue;
+      throw e;
+    }
+  }
+  return false;
+}
