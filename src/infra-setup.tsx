@@ -2957,7 +2957,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       { key: 'vite_app_name', value: projectName || 'MyApp' },
       { key: 'template_repo', value: 'kallhoffa/SecureAgentBase' },
       { key: 'opencode_model', value: 'opencode/big-pickle' },
-      { key: 'serial-port-enable', value: 'FALSE' },
+      // TRUE is REQUIRED: the wizard's completion signaling polls the
+      // interactive serial console endpoint (/serialPort?port=1) for boot
+      // markers (KIMAKI_BOT_ONLINE etc.) — that endpoint 404s without the
+      // flag. The October audit's claim that reads need no flag was wrong
+      // for this endpoint. Residual exposure is bounded: interactive serial
+      // login additionally requires IAM compute.instanceAdmin + an SSH key
+      // in project metadata.
+      { key: 'serial-port-enable', value: 'TRUE' },
       { key: 'enable-oslogin', value: 'TRUE' },
     ];
     return { items };

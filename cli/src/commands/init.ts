@@ -702,7 +702,10 @@ async function stepCreateVm(auth: AuthClient, config: any, args: InitArgs): Prom
     firebase_staging_config: JSON.stringify(config.firebaseStaging || {}),
     firebase_production_config: JSON.stringify(config.firebaseProduction || {}),
     vite_app_name: 'SecureAgentBase',
-    'serial-port-enable': 'FALSE',
+    // TRUE is REQUIRED: the wizard's serial-console completion polling
+    // (/serialPort?port=1) 404s without it. Interactive login still needs
+    // compute.instanceAdmin + an SSH key in metadata.
+    'serial-port-enable': 'TRUE',
     'enable-oslogin': 'TRUE',
   };
 
