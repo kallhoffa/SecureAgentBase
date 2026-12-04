@@ -177,12 +177,24 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
       'roles/secretmanager.secretAccessor',
     ];
     info('Migrating legacy install: revoking project-wide roles on the old manager SA...');
+    // Fail closed (auditor finding): continuing after a failed revocation
+    // leaves a project-wide-privileged SA — possibly still attached to a
+    // legacy VM — live in the user's project while init reports success.
+    const failed: string[] = [];
     for (const role of LEGACY_MANAGER_ROLES) {
-      await revokeRole(auth, projectId, `serviceAccount:${config.saEmail}`, role).then((removed) => {
+      try {
+        const removed = await revokeRole(auth, projectId, `serviceAccount:${config.saEmail}`, role);
         if (removed) info(`  Revoked ${role}`);
-      }).catch((e: any) => {
-        warn(`  Could not revoke ${role} (continuing): ${e.message}`);
-      });
+      } catch (e: any) {
+        failed.push(`${role}: ${e.message}`);
+      }
+    }
+    if (failed.length > 0) {
+      throw new CLIError(
+        'Could not revoke the legacy manager SA roles:\n  ' + failed.join('\n  ') +
+        '\nA legacy service account with project-wide admin roles remains in your project — ' +
+        'fix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
+      );
     }
   }
 
