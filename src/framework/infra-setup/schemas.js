@@ -54,8 +54,3 @@ export const SCHEMAS = {
   },
 };
 
-/**
- * Validates a raw service-account key (as pasted or uploaded) and returns the
- * parsed object, or an error message. Use before storing the key or using it
- * for token exchange.
- */

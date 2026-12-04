@@ -36,8 +36,13 @@ Keep it current: when the auditor or CI catches a new anti-pattern, add the inva
 8. **Firebase authorized domains are exact.** `<projectId>.web.app`,
    `<projectId>.firebaseapp.com`, `localhost` (dev only). Never `*.web.app` or
    `*.firebaseapp.com` — shared public suffixes.
-9. **Discord invite URLs use the narrow bitfield** (2147551248). `permissions=8`
-   (ADMINISTRATOR) grants full server takeover to a leaked bot token.
+9. **Discord invite permissions are the named BigInt bits in `shared/discord-perms.ts`**
+   (mirrored into `cli/src/lib/discord-perms.ts`, byte-equality tested). The invite carries
+   exactly MANAGE_CHANNELS, VIEW_CHANNEL, SEND_MESSAGES (+in threads), EMBED_LINKS,
+   ATTACH_FILES, READ_MESSAGE_HISTORY, USE_APPLICATION_COMMANDS, and the three
+   thread-management bits — computed from names, never a raw integer.
+   `permissions=8` (ADMINISTRATOR) grants full server takeover to a leaked bot token;
+   the forbidden bits are asserted clear by unit test.
 
 ## Supply chain
 

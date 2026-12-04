@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto';
 import inquirer from 'inquirer';
+import { DISCORD_INVITE_PERMISSIONS } from '../lib/discord-perms.js';
 import { AuthClient, createAuth, ensureAdc } from '../lib/auth.js';
 import {
   listProjects,
@@ -8,6 +9,11 @@ import {
   enableApi,
   createServiceAccount,
   grantRole,
+  revokeRole,
+  gcpGetIamPolicy,
+  gcpGetServiceAccountPolicy,
+  revokeSaLevelMember,
+  gcpCallerCanActAs,
   grantRoleOnServiceAccount,
   createVm,
   deleteVm,
@@ -15,6 +21,8 @@ import {
   cleanupVmByName,
   smWriteSecret,
   smFetchSecret,
+  smRemoveSecretMember,
+  smSetSecretAccess,
   smMember,
 } from '../lib/gcp.js';
 import { setupFirebaseProject } from '../lib/firebase.js';
@@ -150,32 +158,120 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // stored — the SA authenticates via ADC at runtime and via metadata server
   // on the VM, so we always create it programmatically.
   const projectId = config.gcpProjectId!;
-  const accountId = 'secureagent-manager';
 
-  info('Creating service account...');
-  const { email } = await createServiceAccount(auth, projectId, accountId, 'SecureAgent Manager');
-  config.saEmail = email;
-  info(`SA created: ${email}`);
-
-  const roles = [
-    'roles/compute.admin',
-    'roles/iam.serviceAccountUser',
-    'roles/iam.serviceAccountTokenCreator',
-    'roles/billing.projectManager',
-    'roles/serviceusage.serviceUsageAdmin',
-    'roles/iam.workloadIdentityPoolAdmin',
-    'roles/iam.securityAdmin',
-    'roles/firebase.admin',
-    // Agent SA must read the 2 SM secrets via the metadata-server identity at
-    // VM boot (map #36 decision #7). Per-secret accessors are also bound at
-    // write time, but the project role covers the legacy default-compute-SA
-    // fallback and any re-run that re-fetches secrets.
-    'roles/secretmanager.secretAccessor',
-  ];
-
-  for (const role of roles) {
-    await grantRole(auth, `projects/${projectId}`, `serviceAccount:${email}`, role);
-    info(`  Granted ${role}`);
+  // secureagent-manager is no longer created by the CLI: it carried nine
+  // project-wide admin roles (compute.admin, iam.securityAdmin,
+  // billing.projectManager, ...) while nothing attached or impersonated it —
+  // a dormant high-privilege identity in every user project. The VM boots as
+  // secureagent-runtime (below) with per-secret Secret Manager access only.
+  //
+  // Migration for existing installs: the legacy manager SA email is derived
+  // from the project ID — never from local config, which may be missing on a
+  // new machine while the project still holds the privileged SA. Revoking
+  // the bindings defuses any still-running pre-runtime VM's metadata token
+  // too (at the cost of its boot secret fetch — it is a legacy instance
+  // awaiting replacement anyway). On fresh projects the SA does not exist
+  // and every revokeRole is a clean no-op.
+  {
+    // Two legacy identities exist in the wild: the CLI-era
+    // secureagent-manager@ (nine project-wide roles) and the wizard-era
+    // secureagent@ (five project-wide roles, with secureagent-manager holding
+    // TokenCreator ON it — an impersonation chain into its privileges).
+    const legacySaEmails = [
+      `secureagent-manager@${projectId}.iam.gserviceaccount.com`,
+      `secureagent@${projectId}.iam.gserviceaccount.com`,
+    ];
+    const LEGACY_ROLES = [
+      // CLI-era manager grants:
+      'roles/compute.admin',
+      'roles/iam.serviceAccountUser',
+      'roles/iam.serviceAccountTokenCreator',
+      'roles/billing.projectManager',
+      'roles/serviceusage.serviceUsageAdmin',
+      'roles/iam.workloadIdentityPoolAdmin',
+      'roles/iam.securityAdmin',
+      'roles/firebase.admin',
+      'roles/secretmanager.secretAccessor',
+      // Wizard-era secureagent@ grants:
+      'roles/compute.instanceAdmin.v1',
+    ];
+    info('Migrating legacy install: revoking project-wide roles on the old manager SA...');
+    // Fail closed (auditor finding): continuing after a failed revocation
+    // leaves a project-wide-privileged SA — possibly still attached to a
+    // legacy VM — live in the user's project while init reports success.
+    const failed: string[] = [];
+    for (const legacySaEmail of legacySaEmails) {
+      for (const role of LEGACY_ROLES) {
+        try {
+          const removed = await revokeRole(auth, projectId, `serviceAccount:${legacySaEmail}`, role);
+          if (removed) info(`  Revoked ${role} from ${legacySaEmail}`);
+        } catch (e: any) {
+          failed.push(`${legacySaEmail} ${role}: ${e.message}`);
+        }
+      }
+    }
+    if (failed.length > 0) {
+      throw new CLIError(
+        'Could not revoke the legacy SA roles:\n  ' + failed.join('\n  ') +
+        '\nA legacy service account with project-wide admin roles remains in your project — ' +
+        'fix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
+      );
+    }
+    // Verify UNCONDITIONALLY (auditor rounds 9/10): a returned false must
+    // mean "absent everywhere" — prove it by re-reading the policy.
+    {
+      const policy = await gcpGetIamPolicy(auth, projectId);
+      for (const legacySaEmail of legacySaEmails) {
+        const member = `serviceAccount:${legacySaEmail}`;
+        const survivors = (policy.bindings || [])
+          .filter((b: any) => LEGACY_ROLES.includes(b.role) && (b.members || []).includes(member))
+          .map((b: any) => b.role);
+        if (survivors.length > 0) {
+          throw new CLIError(
+            `Legacy SA ${legacySaEmail} still holds project-wide roles after migration: ` + survivors.join(', ') +
+            '\nFix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
+          );
+        }
+      }
+      info('  Verified: no legacy project-wide bindings remain.');
+    }
+    // The wizard-era impersonation chain: secureagent-manager holds
+    // TokenCreator ON secureagent@ — strip it so a defused manager cannot
+    // mint tokens as the wizard-era SA.
+    try {
+      const stripped = await revokeSaLevelMember(
+        auth, projectId, 'secureagent',
+        `serviceAccount:secureagent-manager@${projectId}.iam.gserviceaccount.com`,
+        'roles/iam.serviceAccountTokenCreator'
+      );
+      if (stripped) info('  Removed legacy manager TokenCreator on the wizard-era SA');
+    } catch (e: any) {
+      if (!/404|NOT_FOUND/i.test(e.message || '')) {
+        throw new CLIError(`Could not strip the wizard-era impersonation chain: ${e.message}`);
+      }
+    }
+    // Strip both legacy SAs' per-secret accessors: smSetSecretAccess only
+    // merges, so earlier writes leave stale members in place. The legacy
+    // VM is destroyed later in this run — its identity gets nothing.
+    for (const legacySaEmail of legacySaEmails) {
+      const legacyMember = `serviceAccount:${legacySaEmail}`;
+      for (const secretId of ['github-pat', 'discord-bot-token']) {
+        let removed = false;
+        try {
+          removed = await smRemoveSecretMember(auth, projectId, secretId, legacyMember);
+        } catch (e: any) {
+          // 404 = the secret does not exist yet on this project — no stale
+          // binding possible. Anything else is a failed migration.
+          if (!/404|NOT_FOUND/i.test(e.message || '')) {
+            throw new CLIError(
+              `Could not remove the legacy SA's access from secret ${secretId}: ${e.message}. ` +
+              'A defused identity must not keep boot-secret access — fix IAM permissions and re-run init.'
+            );
+          }
+        }
+        if (removed) info(`  Removed legacy SA access from secret ${secretId}`);
+      }
+    }
   }
 
   // Operator needs full Secret Manager control to create secrets, add
@@ -187,15 +283,9 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     });
     info(`  Granted roles/secretmanager.admin to ${operatorEmail}`);
 
-    // The operator also needs iam.serviceAccountUser ON the agent SA to
-    // attach it to the VM at Step 7 (GCE requires the VM creator to have
-    // serviceAccountUser on the SA it attaches). Without it the create
-    // operation fails with SERVICE_ACCOUNT_ACCESS_DENIED and GCE tears the
-    // instance down to STOPPING within seconds.
-    await grantRoleOnServiceAccount(auth, projectId, accountId, smMember(operatorEmail), 'roles/iam.serviceAccountUser').catch((e: any) => {
-      warn(`Could not grant roles/iam.serviceAccountUser on ${email} to ${operatorEmail}: ${e.message}`);
-    });
-    info(`  Granted roles/iam.serviceAccountUser on ${email} to ${operatorEmail}`);
+    // Note: the operator's iam.serviceAccountUser grant (needed by GCE to
+    // attach an SA to the VM) now targets the RUNTIME SA below — the manager
+    // SA is no longer created by the CLI.
   } else {
     warn('Could not identify the operator (ADC identity has no email). Skipping roles/secretmanager.admin + iam.serviceAccountUser grants — the calling identity must already have them (e.g. granted via the staging deploy workflow) or SM writes / VM creation will fail (403 / SERVICE_ACCOUNT_ACCESS_DENIED).');
   }
@@ -204,26 +294,102 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // autonomous agents with bash access. If the attached SA carries
   // project-wide compute/iam/billing roles, a prompt-injected agent process
   // can mint a cloud-platform token from the metadata server and exercise
-  // them. So the VM now boots as a dedicated runtime SA whose ONLY grant is
-  // secretmanager.secretAccessor — enough to fetch the two boot secrets
-  // (github-pat, discord-bot-token). The manager SA above keeps its
-  // provisioning grants but is no longer attached to anything.
+  // them. So the VM boots as a dedicated runtime SA whose only access is
+  // the per-secret Secret Manager bindings from smWriteSecret (github-pat,
+  // discord-bot-token) — nothing project-wide.
   const runtimeAccountId = 'secureagent-runtime';
   info('Creating VM runtime service account...');
   const runtimeSa = await createServiceAccount(auth, projectId, runtimeAccountId, 'SecureAgent VM Runtime');
   config.runtimeSaEmail = runtimeSa.email;
   info(`  Runtime SA created: ${runtimeSa.email}`);
-  await grantRole(auth, `projects/${projectId}`, `serviceAccount:${runtimeSa.email}`, 'roles/secretmanager.secretAccessor');
-  info('  Granted roles/secretmanager.secretAccessor (only)');
+  // Re-assert the runtime SA's per-secret bindings on every init (auditor
+  // round 10): a rerun that omits a secret value skips that secret's write
+  // step, and the migration above just stripped the legacy member — without
+  // this, the VM's boot fetch 403s. Idempotent merge via smSetSecretAccess;
+  // 404 (secret not created yet) is a clean skip.
+  for (const secretId of ['github-pat', 'discord-bot-token']) {
+    try {
+      const members = [`serviceAccount:${runtimeSa.email}`];
+      const opEmail = await auth.getClientEmail();
+      if (opEmail) members.push(smMember(opEmail));
+      await smSetSecretAccess(auth, projectId, secretId, members);
+      info(`  Runtime SA bound to secret ${secretId}`);
+    } catch (e: any) {
+      if (/404|NOT_FOUND/i.test(e.message || '')) continue; // secret not created yet
+      // Fatal (auditor round 12): a VM created without this binding 403s at
+      // boot — fail the run at the cause, not in the startup script.
+      throw new CLIError(`Could not bind the runtime SA to secret ${secretId}: ${e.message}. Fix Secret Manager IAM and re-run init.`);
+    }
+  }
+
+  // NO project-level grant: binding secretAccessor at projects/ would let the
+  // VM's metadata identity read EVERY secret in the user's (possibly existing)
+  // project. Access is bound per-secret by smWriteSecret via buildSmMembers.
+  //
+  // Migration for v1.5.11-era installs: this branch's predecessor granted the
+  // runtime SA a PROJECT-WIDE secretAccessor. Revoke it (etag-aware) and
+  // verify — a reused SA must not carry forward the over-broad binding.
+  try {
+    const removed = await revokeRole(auth, projectId, `serviceAccount:${runtimeSa.email}`, 'roles/secretmanager.secretAccessor');
+    if (removed) {
+      info('  Revoked legacy project-wide secretAccessor from the runtime SA');
+      const policy = await gcpGetIamPolicy(auth, projectId);
+      const member = `serviceAccount:${runtimeSa.email}`;
+      const survivor = (policy.bindings || []).some(
+        (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+      );
+      if (survivor) {
+        throw new CLIError(
+          'The runtime SA still holds a project-wide secretAccessor after revocation — ' +
+          'fix IAM permissions (setIamPolicy) and re-run init. Per-secret bindings must be the only access.'
+        );
+      }
+      info('  Verified: runtime SA holds no project-level accessor.');
+    }
+  } catch (e) {
+    if (e instanceof CLIError) throw e;
+    throw new CLIError(`Could not migrate the runtime SA (${runtimeSa.email}): ${(e as Error).message}`);
+  }
+  info('  Runtime SA holds no project-level roles; access is bound per secret at write time');
 
   // GCE requires the VM creator to hold serviceAccountUser on the SA it
   // attaches (same requirement as the manager SA above).
   const runtimeOperatorEmail = await auth.getClientEmail();
   if (runtimeOperatorEmail) {
-    await grantRoleOnServiceAccount(auth, projectId, runtimeAccountId, smMember(runtimeOperatorEmail), 'roles/iam.serviceAccountUser').catch((e: any) => {
-      warn(`Could not grant roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}: ${e.message}`);
-    });
-    info(`  Granted roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}`);
+    // Verified, not assumed (auditor finding): if the grant fails and the
+    // operator does not ALREADY hold serviceAccountUser on the runtime SA,
+    // VM creation dies later with SERVICE_ACCOUNT_ACCESS_DENIED. Check the
+    // SA-level policy and fail here with the actual cause instead.
+    let granted = false;
+    try {
+      await grantRoleOnServiceAccount(auth, projectId, runtimeAccountId, smMember(runtimeOperatorEmail), 'roles/iam.serviceAccountUser');
+      granted = true;
+      info(`  Granted roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}`);
+    } catch (e: any) {
+      // Direct-binding check first; testIamPermissions covers inherited
+      // and group roles the policy read cannot see (auditor round 7).
+      let alreadyHolds = false;
+      try {
+        const saPolicy = await gcpGetServiceAccountPolicy(auth, projectId, runtimeAccountId);
+        const binding = (saPolicy.bindings || []).find((b: any) => b.role === 'roles/iam.serviceAccountUser');
+        alreadyHolds = binding?.members?.includes(`user:${runtimeOperatorEmail}`) ||
+          binding?.members?.includes(smMember(runtimeOperatorEmail)) || false;
+        if (!alreadyHolds) {
+          alreadyHolds = await gcpCallerCanActAs(auth, projectId, runtimeAccountId);
+          if (alreadyHolds) info(`  Operator holds effective actAs on ${runtimeSa.email} via an inherited role`);
+        }
+      } catch {
+        // policy read failed too — the explicit error below is the answer
+      }
+      if (!alreadyHolds) {
+        throw new CLIError(
+          `Could not grant roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail} ` +
+          `and the operator does not already hold it: ${e.message}. ` +
+          'Fix IAM permissions and re-run init — VM creation would fail with SERVICE_ACCOUNT_ACCESS_DENIED.'
+        );
+      }
+      info(`  Operator already holds roles/iam.serviceAccountUser on ${runtimeSa.email}`);
+    }
   } else {
     warn('Could not identify the operator — VM creation may fail with SERVICE_ACCOUNT_ACCESS_DENIED unless the caller already holds serviceAccountUser on the runtime SA.');
   }
@@ -422,7 +588,12 @@ async function stepGitHub(auth: AuthClient, config: any, args: InitArgs): Promis
 // SA is what the VM boots with; the operator is for re-run fetches.
 async function buildSmMembers(auth: AuthClient, config: any): Promise<string[]> {
   const members: string[] = [];
-  if (config.saEmail) members.push(`serviceAccount:${config.saEmail}`);
+  // The VM boots as the RUNTIME SA — it must hold the per-secret binding or
+  // boot-time fetch_sm_secret calls 403. The legacy manager SA is
+  // deliberately EXCLUDED (auditor round 6): re-adding it would re-grant a
+  // defused identity access to the boot secrets; its VM is destroyed by this
+  // run anyway. The migration block strips any stale per-secret binding.
+  if (config.runtimeSaEmail) members.push(`serviceAccount:${config.runtimeSaEmail}`);
   try {
     const email = await auth.getClientEmail();
     if (email) members.push(smMember(email));
@@ -480,12 +651,12 @@ async function stepDiscord(auth: AuthClient, config: any, args: InitArgs): Promi
       info('No guild ID provided, skipping guild prompt (-y mode)');
       config.discordGuildId = '';
     } else {
-      // Bitfield parity with the web wizard (infra-setup.tsx buildDiscordInviteUrl):
-      // View Channels, Send Messages (+in threads), Manage Channels/Threads,
-      // Create Public/Private Threads, Read History, Embeds, Attachments,
-      // Application Commands. NOT permissions=8 (ADMINISTRATOR) — a leaked
+      // Named BigInt constants (cli/src/lib/discord-perms.ts, mirrored from
+      // shared/discord-perms.ts with a byte-equality test). The previous raw
+      // integer 2147551248 decoded to only four of the eleven permissions
+      // its comment claimed. NOT permissions=8 (ADMINISTRATOR) — a leaked
       // bot token must not own the user's server.
-      const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${decoded.match(/"(\d+)"/)?.[1] || 'UNKNOWN'}&permissions=2147551248&integration_type=0&scope=bot%20applications.commands`;
+      const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${decoded.match(/"(\d+)"/)?.[1] || 'UNKNOWN'}&permissions=${DISCORD_INVITE_PERMISSIONS}&integration_type=0&scope=bot%20applications.commands`;
 
       warn(`Invite your bot to a server: ${inviteUrl}`);
 

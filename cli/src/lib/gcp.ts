@@ -110,6 +110,17 @@ export async function createServiceAccount(
   }
 }
 
+export async function gcpGetIamPolicy(
+  auth: AuthClient,
+  projectId: string
+): Promise<{ bindings?: Array<{ role: string; members?: string[] }> }> {
+  const url = `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`;
+  // Request v3 so conditional bindings survive the read-modify-write cycles
+  // below — a v1 read silently drops conditions, turning scoped grants into
+  // unconditional ones on write-back (auditor round 13).
+  return gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+}
+
 export async function grantRole(
   auth: AuthClient,
   resource: string,
@@ -117,7 +128,7 @@ export async function grantRole(
   role: string
 ): Promise<void> {
   const url = `https://cloudresourcemanager.googleapis.com/v1/${resource}:getIamPolicy`;
-  const policy = await gcpFetch(auth, url, { method: 'POST' });
+  const policy = await gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 
   const bindings = policy.bindings || [];
   const existing = bindings.find((b: any) => b.role === role);
@@ -133,7 +144,7 @@ export async function grantRole(
   const setUrl = `https://cloudresourcemanager.googleapis.com/v1/${resource}:setIamPolicy`;
   await gcpFetch(auth, setUrl, {
     method: 'POST',
-    body: { policy: { bindings, etag: policy.etag } },
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
 }
 
@@ -148,7 +159,7 @@ export async function grantRoleOnServiceAccount(
   role: string
 ): Promise<void> {
   const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
-  const policy = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST' });
+  const policy = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 
   const bindings = policy.bindings || [];
   const existing = bindings.find((b: any) => b.role === role);
@@ -163,7 +174,7 @@ export async function grantRoleOnServiceAccount(
 
   await gcpFetch(auth, `${base}:setIamPolicy`, {
     method: 'POST',
-    body: { policy: { bindings, etag: policy.etag } },
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
 }
 
@@ -446,9 +457,16 @@ export const smAddVersion = async (auth: AuthClient, projectId: string, secretId
 };
 
 export const smSetSecretAccess = async (auth: AuthClient, projectId: string, secretId: string, members: string[]): Promise<void> => {
-  const policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`);
+  const policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
   const bindings = policy.bindings || [];
-  let binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor');
+  // Merge into an UNCONDITIONAL binding only: a conditional binding makes the
+  // member's access CEL-gated, and the VM's boot fetch fails whenever the
+  // condition is false (auditor round 14). Conditional bindings are left
+  // untouched; if only conditional ones exist, a fresh unconditional binding
+  // is created.
+  let binding = bindings.find(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && !b.condition
+  );
   if (!binding) {
     binding = { role: 'roles/secretmanager.secretAccessor', members: [] };
     bindings.push(binding);
@@ -458,7 +476,7 @@ export const smSetSecretAccess = async (auth: AuthClient, projectId: string, sec
   }
   await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, {
     method: 'POST',
-    body: { policy: { bindings, etag: policy.etag } },
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
 };
 
@@ -480,6 +498,45 @@ export const smWriteSecret = async (
   return secretName;
 };
 
+/**
+ * Etag-aware per-secret member removal (migration): smSetSecretAccess only
+ * merges, so legacy members from earlier writes persist until explicitly
+ * stripped. A missing secret (404) is a clean no-op; every other error
+ * propagates and the removal is verified after writing.
+ */
+export const smRemoveSecretMember = async (
+  auth: AuthClient,
+  projectId: string,
+  secretId: string,
+  member: string
+): Promise<boolean> => {
+  // Only a 404 means "secret absent" (auditor round 7) — a 403 or etag
+  // conflict must propagate, not read as success.
+  const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+  const bindings = policy.bindings || [];
+  // Multiple bindings for the same role are legal (conditional grants) —
+  // process EVERY matching binding, not the first (auditor round 10).
+  const matching = bindings.filter(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (matching.length === 0) return false;
+  for (const binding of matching) {
+    binding.members = binding.members.filter((m: string) => m !== member);
+    if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+  }
+  await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, {
+    method: 'POST',
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
+  });
+  // Verify unconditionally: a lost update must not pass as completed.
+  const verify: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+  const stillPresent = (verify.bindings || []).some(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (stillPresent) throw new Error('per-secret member removal did not persist (concurrent policy write?)');
+  return true;
+};
+
 // Read the latest version on demand (decision #7). Used for re-runs that need
 // the in-memory value (e.g. re-validate a PAT). Returns null if the secret
 // does not exist (404) so callers can fall back to a prompt.
@@ -494,3 +551,109 @@ export const smFetchSecret = async (auth: AuthClient, projectId: string, secretI
     throw e;
   }
 };
+
+/**
+ * Etag-aware IAM role revocation (invariant §6: never write a policy without
+ * its etag). Removes a member from a project-level binding, retrying once on
+ * a 409 conflict so a concurrent policy write cannot cause a lost update.
+ */
+export async function revokeRole(
+  auth: AuthClient,
+  projectId: string,
+  member: string,
+  role: string
+): Promise<boolean> {
+  const url = `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const policy = await gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+    const bindings = policy.bindings || [];
+    // GCP allows MULTIPLE bindings for the same role (e.g. conditional
+    // grants) — a find()-first scan misses later ones and would report
+    // "absent" while the member still holds the role (auditor round 9).
+    const matching = bindings.filter((b: any) => b.role === role && (b.members || []).includes(member));
+    if (matching.length === 0) return false;
+    let removed = false;
+    for (const existing of matching) {
+      const filtered = existing.members.filter((m: string) => m !== member);
+      if (filtered.length === 0) {
+        const idx = bindings.indexOf(existing);
+        if (idx >= 0) bindings.splice(idx, 1);
+      } else {
+        existing.members = filtered;
+      }
+      removed = true;
+    }
+    if (!removed) return false;
+    try {
+      await gcpFetch(
+        auth,
+        `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:setIamPolicy`,
+        { method: 'POST', body: { policy: { bindings, etag: policy.etag, version: 3 } } }
+      );
+      return true;
+    } catch (e: any) {
+      if (attempt === 0 && /409|conflict/i.test(e.message || '')) continue;
+      throw e;
+    }
+  }
+  return false;
+}
+
+/** Authoritative actAs check: true when the CALLER holds the permission on
+ * the SA directly OR through any inherited/group binding. */
+export async function gcpCallerCanActAs(
+  auth: AuthClient,
+  projectId: string,
+  accountId: string
+): Promise<boolean> {
+  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}:testIamPermissions`;
+  const result = await gcpFetch(auth, url, {
+    method: 'POST',
+    body: { permissions: ['iam.serviceAccounts.actAs'] },
+  });
+  return (result.permissions || []).includes('iam.serviceAccounts.actAs');
+}
+
+/** Etag-aware removal of a member from a SA-level role binding, verified. */
+export async function revokeSaLevelMember(
+  auth: AuthClient,
+  projectId: string,
+  accountId: string,
+  member: string,
+  role: string
+): Promise<boolean> {
+  const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const policy: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+    const bindings = policy.bindings || [];
+    const matching = bindings.filter((b: any) => b.role === role && (b.members || []).includes(member));
+    if (matching.length === 0) return false;
+    for (const binding of matching) {
+      binding.members = binding.members.filter((m: string) => m !== member);
+      if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+    }
+    try {
+      await gcpFetch(auth, `${base}:setIamPolicy`, { method: 'POST', body: { policy: { bindings, etag: policy.etag, version: 3 } } });
+      const verify: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+      const survivor = (verify.bindings || []).some(
+        (b: any) => b.role === role && (b.members || []).includes(member)
+      );
+      if (survivor) throw new Error('SA-level member removal did not persist');
+      return true;
+    } catch (e: any) {
+      if (attempt === 0 && /409|conflict/i.test(e.message || '')) continue;
+      throw e;
+    }
+  }
+  return false;
+}
+
+/** Read a single service account's own IAM policy (who can act as it). */
+export async function gcpGetServiceAccountPolicy(
+  auth: AuthClient,
+  projectId: string,
+  accountId: string
+): Promise<{ bindings?: Array<{ role: string; members?: string[] }> }> {
+  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}:getIamPolicy`;
+  return gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+}

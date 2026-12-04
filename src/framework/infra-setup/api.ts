@@ -262,7 +262,7 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
       const policy = await gcpApiFetch(
         `https://cloudresourcemanager.googleapis.com/v1/projects/${firebaseProjectId}:getIamPolicy`,
         token,
-        { method: 'POST' }
+        { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
       );
 
       const bindings = policy.bindings || [];
@@ -305,7 +305,7 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
         token,
         {
           method: 'POST',
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
         }
       );
       return;
@@ -387,13 +387,44 @@ export const smAddVersion = async (token: string, projectId: string, secretId: s
   return added.name;
 };
 
+/** Etag-aware per-secret member removal: smSetSecretAccess only merges, so
+ * stale members (e.g. the default compute SA after the runtime identity
+ * takes over) persist until explicitly stripped. */
+export const smRemoveSecretMember = async (token: string, projectId: string, secretId: string, member: string): Promise<boolean> => {
+  // Only a genuine 404/NOT_FOUND means the secret is absent — a transient
+  // or permission error must propagate, never read as "already clean".
+  const policy: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token, { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) });
+  const bindings = policy.bindings || [];
+  const matching = bindings.filter(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (matching.length === 0) return false;
+  for (const binding of matching) {
+    binding.members = binding.members.filter((m: string) => m !== member);
+    if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+  }
+  await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, token, {
+    method: 'POST',
+    body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } }),
+  });
+  const verify: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token, { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) });
+  const stillPresent = (verify.bindings || []).some(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (stillPresent) throw new Error('per-secret member removal did not persist');
+  return true;
+};
+
 export const smSetSecretAccess = async (token: string, projectId: string, secretId: string, members: string[]) => {
   const policy = await gcpApiFetch(
     `${SM_BASE}/projects/${projectId}/secrets/${secretId}:getIamPolicy`,
-    token
+    token,
+    { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
   );
   const bindings = policy.bindings || [];
-  let binding = bindings.find((b) => b.role === 'roles/secretmanager.secretAccessor');
+  // Merge into an UNCONDITIONAL binding only (auditor round 14): a
+  // conditional binding would make the VM's boot-secret access CEL-gated.
+  let binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor' && !b.condition);
   if (!binding) {
     binding = { role: 'roles/secretmanager.secretAccessor', members: [] };
     bindings.push(binding);
@@ -404,7 +435,7 @@ export const smSetSecretAccess = async (token: string, projectId: string, secret
   await gcpApiFetch(
     `${SM_BASE}/projects/${projectId}/secrets/${secretId}:setIamPolicy`,
     token,
-    { method: 'POST', body: JSON.stringify({ policy: { bindings, etag: policy.etag } }) }
+    { method: 'POST', body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } }) }
   );
 };
 
@@ -453,7 +484,7 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
       const policy = await gcpApiFetch(
         `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}:getIamPolicy`,
         token,
-        { method: 'POST' }
+        { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
       );
       const bindings = policy.bindings || [];
       const existing = bindings.find(b => b.role === 'roles/iam.workloadIdentityUser');
@@ -469,7 +500,7 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
         token,
         {
           method: 'POST',
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
         }
       );
       return; // success

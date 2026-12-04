@@ -147,7 +147,10 @@ EOF
 
 echo "Running security-auditor against ${OPENCODE_URL}..."
 mkdir -p .scratch
-AUDIT_OUT=$(printf '%s' "$PROMPT" | timeout 600 opencode run --attach "$OPENCODE_URL" --agent security-auditor --title "pre-push-audit-$(date -u +%Y%m%dT%H%M%SZ)")
+# --dir pins the repo on a shared Kimaki server so the auditor resolves
+# docs/security-invariants.md and reads files in THIS repository, not the
+# server's default working directory.
+AUDIT_OUT=$(printf '%s' "$PROMPT" | timeout 600 opencode run --attach "$OPENCODE_URL" --agent security-auditor --dir "$(git rev-parse --show-toplevel)" --title "pre-push-audit-$(date -u +%Y%m%dT%H%M%SZ)")
 
 printf '%s\n' "$AUDIT_OUT" | tee .scratch/last-security-audit.md
 

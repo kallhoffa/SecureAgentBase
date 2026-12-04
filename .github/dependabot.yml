@@ -21,6 +21,14 @@ updates:
       cli-security:
         applies-to: security-updates
         patterns: ["*"]
+  # The GCS bundle's kimaki tree — hash-pinned transitives that still drift
+  # over time.
+  - package-ecosystem: npm
+    directory: "/bundle-lock"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
   # Pin third-party actions: flag when a pinned SHA is behind upstream.
   - package-ecosystem: github-actions
     directory: "/"
