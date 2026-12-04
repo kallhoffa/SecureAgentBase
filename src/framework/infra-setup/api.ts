@@ -391,12 +391,9 @@ export const smAddVersion = async (token: string, projectId: string, secretId: s
  * stale members (e.g. the default compute SA after the runtime identity
  * takes over) persist until explicitly stripped. */
 export const smRemoveSecretMember = async (token: string, projectId: string, secretId: string, member: string): Promise<boolean> => {
-  let policy: any;
-  try {
-    policy = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token);
-  } catch {
-    return false; // secret absent
-  }
+  // Only a genuine 404/NOT_FOUND means the secret is absent — a transient
+  // or permission error must propagate, never read as "already clean".
+  const policy: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token);
   const bindings = policy.bindings || [];
   const matching = bindings.filter(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
@@ -410,6 +407,11 @@ export const smRemoveSecretMember = async (token: string, projectId: string, sec
     method: 'POST',
     body: JSON.stringify({ policy: { bindings, etag: policy.etag } }),
   });
+  const verify: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token);
+  const stillPresent = (verify.bindings || []).some(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (stillPresent) throw new Error('per-secret member removal did not persist');
   return true;
 };
 

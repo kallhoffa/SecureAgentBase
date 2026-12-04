@@ -604,6 +604,40 @@ export async function gcpCallerCanActAs(
   return (result.permissions || []).includes('iam.serviceAccounts.actAs');
 }
 
+/** Etag-aware removal of a member from a SA-level role binding, verified. */
+export async function revokeSaLevelMember(
+  auth: AuthClient,
+  projectId: string,
+  accountId: string,
+  member: string,
+  role: string
+): Promise<boolean> {
+  const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const policy: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST' });
+    const bindings = policy.bindings || [];
+    const matching = bindings.filter((b: any) => b.role === role && (b.members || []).includes(member));
+    if (matching.length === 0) return false;
+    for (const binding of matching) {
+      binding.members = binding.members.filter((m: string) => m !== member);
+      if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
+    }
+    try {
+      await gcpFetch(auth, `${base}:setIamPolicy`, { method: 'POST', body: { policy: { bindings, etag: policy.etag } } });
+      const verify: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST' });
+      const survivor = (verify.bindings || []).some(
+        (b: any) => b.role === role && (b.members || []).includes(member)
+      );
+      if (survivor) throw new Error('SA-level member removal did not persist');
+      return true;
+    } catch (e: any) {
+      if (attempt === 0 && /409|conflict/i.test(e.message || '')) continue;
+      throw e;
+    }
+  }
+  return false;
+}
+
 /** Read a single service account's own IAM policy (who can act as it). */
 export async function gcpGetServiceAccountPolicy(
   auth: AuthClient,

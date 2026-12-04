@@ -12,6 +12,7 @@ import {
   revokeRole,
   gcpGetIamPolicy,
   gcpGetServiceAccountPolicy,
+  revokeSaLevelMember,
   gcpCallerCanActAs,
   grantRoleOnServiceAccount,
   createVm,
@@ -172,8 +173,16 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // awaiting replacement anyway). On fresh projects the SA does not exist
   // and every revokeRole is a clean no-op.
   {
-    const legacySaEmail = `secureagent-manager@${projectId}.iam.gserviceaccount.com`;
-    const LEGACY_MANAGER_ROLES = [
+    // Two legacy identities exist in the wild: the CLI-era
+    // secureagent-manager@ (nine project-wide roles) and the wizard-era
+    // secureagent@ (five project-wide roles, with secureagent-manager holding
+    // TokenCreator ON it — an impersonation chain into its privileges).
+    const legacySaEmails = [
+      `secureagent-manager@${projectId}.iam.gserviceaccount.com`,
+      `secureagent@${projectId}.iam.gserviceaccount.com`,
+    ];
+    const LEGACY_ROLES = [
+      // CLI-era manager grants:
       'roles/compute.admin',
       'roles/iam.serviceAccountUser',
       'roles/iam.serviceAccountTokenCreator',
@@ -183,67 +192,85 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
       'roles/iam.securityAdmin',
       'roles/firebase.admin',
       'roles/secretmanager.secretAccessor',
+      // Wizard-era secureagent@ grants:
+      'roles/compute.instanceAdmin.v1',
     ];
     info('Migrating legacy install: revoking project-wide roles on the old manager SA...');
     // Fail closed (auditor finding): continuing after a failed revocation
     // leaves a project-wide-privileged SA — possibly still attached to a
     // legacy VM — live in the user's project while init reports success.
     const failed: string[] = [];
-    let revokedAny = false;
-    for (const role of LEGACY_MANAGER_ROLES) {
-      try {
-        const removed = await revokeRole(auth, projectId, `serviceAccount:${legacySaEmail}`, role);
-        if (removed) { info(`  Revoked ${role}`); revokedAny = true; }
-      } catch (e: any) {
-        failed.push(`${role}: ${e.message}`);
+    for (const legacySaEmail of legacySaEmails) {
+      for (const role of LEGACY_ROLES) {
+        try {
+          const removed = await revokeRole(auth, projectId, `serviceAccount:${legacySaEmail}`, role);
+          if (removed) info(`  Revoked ${role} from ${legacySaEmail}`);
+        } catch (e: any) {
+          failed.push(`${legacySaEmail} ${role}: ${e.message}`);
+        }
       }
     }
     if (failed.length > 0) {
       throw new CLIError(
-        `Could not revoke the legacy manager SA (${legacySaEmail}) roles:\n  ` + failed.join('\n  ') +
+        'Could not revoke the legacy SA roles:\n  ' + failed.join('\n  ') +
         '\nA legacy service account with project-wide admin roles remains in your project — ' +
         'fix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
       );
     }
-    // Verify (auditor finding): confirm by re-reading the policy that no
-    // legacy binding survived — revokeRole returning false must mean "absent",
-    // never "silently skipped".
-    // Verify UNCONDITIONALLY (auditor round 9): revokeRole returning false
-    // must mean the binding was absent everywhere — a first-binding-only scan
-    // bug would otherwise skip verification and report success.
+    // Verify UNCONDITIONALLY (auditor rounds 9/10): a returned false must
+    // mean "absent everywhere" — prove it by re-reading the policy.
     {
       const policy = await gcpGetIamPolicy(auth, projectId);
-      const member = `serviceAccount:${legacySaEmail}`;
-      const survivors = (policy.bindings || [])
-        .filter((b: any) => LEGACY_MANAGER_ROLES.includes(b.role) && (b.members || []).includes(member))
-        .map((b: any) => b.role);
-      if (survivors.length > 0) {
-        throw new CLIError(
-          'Legacy manager SA still holds project-wide roles after migration: ' + survivors.join(', ') +
-          '\nFix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
-        );
-      }
-      info('  Verified: no legacy project-wide bindings remain.');
-    }
-    // Strip the legacy SA's per-secret accessors too: smSetSecretAccess only
-    // merges, so earlier writes leave the stale member in place. The legacy
-    // VM is destroyed later in this run — its identity gets nothing.
-    const legacyMember = `serviceAccount:${legacySaEmail}`;
-    for (const secretId of ['github-pat', 'discord-bot-token']) {
-      let removed = false;
-      try {
-        removed = await smRemoveSecretMember(auth, projectId, secretId, legacyMember);
-      } catch (e: any) {
-        // 404 = the secret does not exist yet on this project — no stale
-        // binding possible. Anything else is a failed migration.
-        if (!/404|NOT_FOUND/i.test(e.message || '')) {
+      for (const legacySaEmail of legacySaEmails) {
+        const member = `serviceAccount:${legacySaEmail}`;
+        const survivors = (policy.bindings || [])
+          .filter((b: any) => LEGACY_ROLES.includes(b.role) && (b.members || []).includes(member))
+          .map((b: any) => b.role);
+        if (survivors.length > 0) {
           throw new CLIError(
-            `Could not remove the legacy SA's access from secret ${secretId}: ${e.message}. ` +
-            'A defused identity must not keep boot-secret access — fix IAM permissions and re-run init.'
+            `Legacy SA ${legacySaEmail} still holds project-wide roles after migration: ` + survivors.join(', ') +
+            '\nFix IAM permissions (setIamPolicy) and re-run init to complete the migration.'
           );
         }
       }
-      if (removed) info(`  Removed legacy SA access from secret ${secretId}`);
+      info('  Verified: no legacy project-wide bindings remain.');
+    }
+    // The wizard-era impersonation chain: secureagent-manager holds
+    // TokenCreator ON secureagent@ — strip it so a defused manager cannot
+    // mint tokens as the wizard-era SA.
+    try {
+      const stripped = await revokeSaLevelMember(
+        auth, projectId, 'secureagent',
+        `serviceAccount:secureagent-manager@${projectId}.iam.gserviceaccount.com`,
+        'roles/iam.serviceAccountTokenCreator'
+      );
+      if (stripped) info('  Removed legacy manager TokenCreator on the wizard-era SA');
+    } catch (e: any) {
+      if (!/404|NOT_FOUND/i.test(e.message || '')) {
+        throw new CLIError(`Could not strip the wizard-era impersonation chain: ${e.message}`);
+      }
+    }
+    // Strip both legacy SAs' per-secret accessors: smSetSecretAccess only
+    // merges, so earlier writes leave stale members in place. The legacy
+    // VM is destroyed later in this run — its identity gets nothing.
+    for (const legacySaEmail of legacySaEmails) {
+      const legacyMember = `serviceAccount:${legacySaEmail}`;
+      for (const secretId of ['github-pat', 'discord-bot-token']) {
+        let removed = false;
+        try {
+          removed = await smRemoveSecretMember(auth, projectId, secretId, legacyMember);
+        } catch (e: any) {
+          // 404 = the secret does not exist yet on this project — no stale
+          // binding possible. Anything else is a failed migration.
+          if (!/404|NOT_FOUND/i.test(e.message || '')) {
+            throw new CLIError(
+              `Could not remove the legacy SA's access from secret ${secretId}: ${e.message}. ` +
+              'A defused identity must not keep boot-secret access — fix IAM permissions and re-run init.'
+            );
+          }
+        }
+        if (removed) info(`  Removed legacy SA access from secret ${secretId}`);
+      }
     }
   }
 
@@ -288,9 +315,10 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
       await smSetSecretAccess(auth, projectId, secretId, members);
       info(`  Runtime SA bound to secret ${secretId}`);
     } catch (e: any) {
-      if (!/404|NOT_FOUND/i.test(e.message || '')) {
-        warn(`  Could not re-bind runtime SA to ${secretId}: ${e.message}`);
-      }
+      if (/404|NOT_FOUND/i.test(e.message || '')) continue; // secret not created yet
+      // Fatal (auditor round 12): a VM created without this binding 403s at
+      // boot — fail the run at the cause, not in the startup script.
+      throw new CLIError(`Could not bind the runtime SA to secret ${secretId}: ${e.message}. Fix Secret Manager IAM and re-run init.`);
     }
   }
 
