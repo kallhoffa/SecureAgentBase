@@ -262,7 +262,7 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
       const policy = await gcpApiFetch(
         `https://cloudresourcemanager.googleapis.com/v1/projects/${firebaseProjectId}:getIamPolicy`,
         token,
-        { method: 'POST' }
+        { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
       );
 
       const bindings = policy.bindings || [];
@@ -305,7 +305,7 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
         token,
         {
           method: 'POST',
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
         }
       );
       return;
@@ -393,7 +393,7 @@ export const smAddVersion = async (token: string, projectId: string, secretId: s
 export const smRemoveSecretMember = async (token: string, projectId: string, secretId: string, member: string): Promise<boolean> => {
   // Only a genuine 404/NOT_FOUND means the secret is absent — a transient
   // or permission error must propagate, never read as "already clean".
-  const policy: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token);
+  const policy: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token, { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) });
   const bindings = policy.bindings || [];
   const matching = bindings.filter(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
@@ -405,9 +405,9 @@ export const smRemoveSecretMember = async (token: string, projectId: string, sec
   }
   await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, token, {
     method: 'POST',
-    body: JSON.stringify({ policy: { bindings, etag: policy.etag } }),
+    body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } }),
   });
-  const verify: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token);
+  const verify: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token, { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) });
   const stillPresent = (verify.bindings || []).some(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
   );
@@ -418,7 +418,8 @@ export const smRemoveSecretMember = async (token: string, projectId: string, sec
 export const smSetSecretAccess = async (token: string, projectId: string, secretId: string, members: string[]) => {
   const policy = await gcpApiFetch(
     `${SM_BASE}/projects/${projectId}/secrets/${secretId}:getIamPolicy`,
-    token
+    token,
+    { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
   );
   const bindings = policy.bindings || [];
   let binding = bindings.find((b) => b.role === 'roles/secretmanager.secretAccessor');
@@ -481,7 +482,7 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
       const policy = await gcpApiFetch(
         `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}:getIamPolicy`,
         token,
-        { method: 'POST' }
+        { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
       );
       const bindings = policy.bindings || [];
       const existing = bindings.find(b => b.role === 'roles/iam.workloadIdentityUser');
@@ -497,7 +498,7 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
         token,
         {
           method: 'POST',
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
         }
       );
       return; // success

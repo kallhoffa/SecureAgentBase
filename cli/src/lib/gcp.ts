@@ -115,7 +115,10 @@ export async function gcpGetIamPolicy(
   projectId: string
 ): Promise<{ bindings?: Array<{ role: string; members?: string[] }> }> {
   const url = `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`;
-  return gcpFetch(auth, url, { method: 'POST' });
+  // Request v3 so conditional bindings survive the read-modify-write cycles
+  // below — a v1 read silently drops conditions, turning scoped grants into
+  // unconditional ones on write-back (auditor round 13).
+  return gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 }
 
 export async function grantRole(
@@ -125,7 +128,7 @@ export async function grantRole(
   role: string
 ): Promise<void> {
   const url = `https://cloudresourcemanager.googleapis.com/v1/${resource}:getIamPolicy`;
-  const policy = await gcpFetch(auth, url, { method: 'POST' });
+  const policy = await gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 
   const bindings = policy.bindings || [];
   const existing = bindings.find((b: any) => b.role === role);
@@ -156,7 +159,7 @@ export async function grantRoleOnServiceAccount(
   role: string
 ): Promise<void> {
   const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
-  const policy = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST' });
+  const policy = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 
   const bindings = policy.bindings || [];
   const existing = bindings.find((b: any) => b.role === role);
@@ -454,7 +457,7 @@ export const smAddVersion = async (auth: AuthClient, projectId: string, secretId
 };
 
 export const smSetSecretAccess = async (auth: AuthClient, projectId: string, secretId: string, members: string[]): Promise<void> => {
-  const policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`);
+  const policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
   const bindings = policy.bindings || [];
   let binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor');
   if (!binding) {
@@ -466,7 +469,7 @@ export const smSetSecretAccess = async (auth: AuthClient, projectId: string, sec
   }
   await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, {
     method: 'POST',
-    body: { policy: { bindings, etag: policy.etag } },
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
 };
 
@@ -502,7 +505,7 @@ export const smRemoveSecretMember = async (
 ): Promise<boolean> => {
   // Only a 404 means "secret absent" (auditor round 7) — a 403 or etag
   // conflict must propagate, not read as success.
-  const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`);
+  const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
   const bindings = policy.bindings || [];
   // Multiple bindings for the same role are legal (conditional grants) —
   // process EVERY matching binding, not the first (auditor round 10).
@@ -516,10 +519,10 @@ export const smRemoveSecretMember = async (
   }
   await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:setIamPolicy`, {
     method: 'POST',
-    body: { policy: { bindings, etag: policy.etag } },
+    body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
   // Verify unconditionally: a lost update must not pass as completed.
-  const verify: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`);
+  const verify: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
   const stillPresent = (verify.bindings || []).some(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
   );
@@ -578,7 +581,7 @@ export async function revokeRole(
       await gcpFetch(
         auth,
         `https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:setIamPolicy`,
-        { method: 'POST', body: { policy: { bindings, etag: policy.etag } } }
+        { method: 'POST', body: { policy: { bindings, etag: policy.etag, version: 3 } } }
       );
       return true;
     } catch (e: any) {
@@ -614,7 +617,7 @@ export async function revokeSaLevelMember(
 ): Promise<boolean> {
   const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const policy: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST' });
+    const policy: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
     const bindings = policy.bindings || [];
     const matching = bindings.filter((b: any) => b.role === role && (b.members || []).includes(member));
     if (matching.length === 0) return false;
@@ -623,7 +626,7 @@ export async function revokeSaLevelMember(
       if (binding.members.length === 0) bindings.splice(bindings.indexOf(binding), 1);
     }
     try {
-      await gcpFetch(auth, `${base}:setIamPolicy`, { method: 'POST', body: { policy: { bindings, etag: policy.etag } } });
+      await gcpFetch(auth, `${base}:setIamPolicy`, { method: 'POST', body: { policy: { bindings, etag: policy.etag, version: 3 } } });
       const verify: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST' });
       const survivor = (verify.bindings || []).some(
         (b: any) => b.role === role && (b.members || []).includes(member)
@@ -645,5 +648,5 @@ export async function gcpGetServiceAccountPolicy(
   accountId: string
 ): Promise<{ bindings?: Array<{ role: string; members?: string[] }> }> {
   const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}:getIamPolicy`;
-  return gcpFetch(auth, url, { method: 'POST' });
+  return gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 }

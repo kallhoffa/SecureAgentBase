@@ -575,7 +575,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         await fetch(gcpApiProjectUrl(projectIdVal, 'setIamPolicy'), {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
         });
         await new Promise(r => setTimeout(r, 15000));
       }
@@ -1602,7 +1602,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       const setResp = await fetch(`https://cloudbilling.googleapis.com/v1/billingAccounts/${accountId}:setIamPolicy`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+        body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
       });
       if (!setResp.ok) {
         const errText = await setResp.text().catch(() => '');
@@ -1646,7 +1646,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         const setResp = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:setIamPolicy`, {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${gcpAccessToken}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
         });
         if (setResp.ok) {
           console.log('grantUserBillingRole: IAM policy set successfully, waiting 10s for propagation');
@@ -1685,7 +1685,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
     const policyResp = await fetch(
       `https://cloudresourcemanager.googleapis.com/v1/projects/${gcpProjectId}:getIamPolicy`,
-      { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+      { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
     );
     if (!policyResp.ok) throw new Error('Migration failed: could not read project IAM policy');
     const policy = await policyResp.json();
@@ -1710,7 +1711,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag } })
+          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
         }
       );
       if (!setResp.ok) throw new Error('Migration failed: setIamPolicy rejected (concurrent change? re-run)');
@@ -1738,7 +1739,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     const legacyManagerMember = `serviceAccount:secureagent-manager@${gcpProjectId}.iam.gserviceaccount.com`;
     const saPolicyResp = await fetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:getIamPolicy`,
-      { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+      { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
     );
     // Fail closed on an unreadable SA policy (auditor round 10): skipping
     // the check silently leaves the manager able to impersonate the runtime SA.
@@ -1762,13 +1764,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag } })
+            body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag, version: 3 } })
           }
         );
         if (!setResp.ok) throw new Error('Migration failed: could not write the SA-level policy');
         const verifyResp = await fetch(
           `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}:getIamPolicy`,
-          { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }
+          { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
         );
         const verify = await verifyResp.json();
         const survivors = (verify.bindings || []).filter(
@@ -1857,6 +1860,33 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       // exercise all of them.
       setSaAutoProgress('Revoking any legacy project-wide grants on the runtime SA...');
       await revokeLegacyRuntimeRoles(token, targetProjectId, saEmail, (m) => setSaAutoProgress(m));
+      // The consent identity must hold serviceAccountUser on the runtime SA
+      // to attach it at VM creation (GCE requirement) — previously covered
+      // incidentally by the removed project-level grants; now explicit and
+      // etag-aware on the SA-level policy.
+      setSaAutoProgress('Granting the operator attach permission on the runtime SA...');
+      if (gcpConsentEmail || user?.email) {
+        const operatorEmail = gcpConsentEmail || user.email;
+        const saBase = `https://iam.googleapis.com/v1/projects/${targetProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}`;
+        const saPol = await fetch(`${saBase}:getIamPolicy`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ options: { requestedPolicyVersion: 3 } })
+        });
+        if (!saPol.ok) throw new Error('Could not read the runtime SA policy to grant attach permission');
+        const saPolicy = await saPol.json();
+        const saBindings = saPolicy.bindings || [];
+        const suBinding = saBindings.find((b) => b.role === 'roles/iam.serviceAccountUser');
+        if (!suBinding) saBindings.push({ role: 'roles/iam.serviceAccountUser', members: [`user:${operatorEmail}`] });
+        else if (!suBinding.members.includes(`user:${operatorEmail}`)) suBinding.members.push(`user:${operatorEmail}`);
+        const suSet = await fetch(`${saBase}:setIamPolicy`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag, version: 3 } })
+        });
+        if (!suSet.ok) throw new Error('Could not grant serviceAccountUser on the runtime SA to ' + operatorEmail);
+      }
+
       setSaAutoProgress('Runtime SA ready (identity-only, per-secret access)...');
 
       // Identity-only agent service account: no key file is generated. The
