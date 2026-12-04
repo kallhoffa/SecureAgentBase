@@ -283,8 +283,9 @@ Rules:
   should do the same. Strength matters less than non-correlation.
 - **This repo (the operator's deployment) runs on the `opencode-go` provider** with the full
   model catalog, not the free default: the coding agent is `opencode-go/glm-5.3` and the
-  security auditor is pinned to `opencode/claude-opus-5-5` — a different family on purpose,
-  as the live demonstration of the rule above. If you fork this repo with opencode-go,
+  security auditor is pinned to `opencode-go/gpt-6-luna` — a different family on purpose,
+  as the live demonstration of the rule above (Go-subscription models only; the balance-billed
+  OpenCode API families are not part of the deployment). If you fork this repo with opencode-go,
   keep that separation; if you run the free tier, big-pickle everywhere is the floor.
 
 ### Security Gate Rules (must-follow)
