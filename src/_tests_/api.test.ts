@@ -285,11 +285,10 @@ describe('smSetSecretAccess', () => {
     await smSetSecretAccess('tok', 'p-1', 'github-pat', ['user:ops@example.com', 'serviceAccount:sa@x.iam.gserviceaccount.com']);
 
     const [getUrl, getInit] = fetchMock.mock.calls[0];
-    expect(getUrl).toBe('https://secretmanager.googleapis.com/v1/projects/p-1/secrets/github-pat:getIamPolicy');
-    // POST (not GET): requestedPolicyVersion 3 must ride the body so
-    // conditional bindings survive the read-modify-write cycle.
-    expect((getInit as any).method).toBe('POST');
-    expect(JSON.parse((getInit as any).body).options.requestedPolicyVersion).toBe(3);
+    expect(getUrl).toBe('https://secretmanager.googleapis.com/v1/projects/p-1/secrets/github-pat:getIamPolicy?options.requestedPolicyVersion=3');
+    // GET (not POST): Secret Manager's browser CORS allowlist permits only
+    // GET on :getIamPolicy — the v3 request rides a query param instead.
+    expect((getInit as any).method).toBe('GET');
 
     const [setUrl, setInit] = fetchMock.mock.calls[1];
     expect(setUrl).toBe('https://secretmanager.googleapis.com/v1/projects/p-1/secrets/github-pat:setIamPolicy');
