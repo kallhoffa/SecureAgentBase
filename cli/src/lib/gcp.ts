@@ -491,7 +491,8 @@ export const smWriteSecret = async (
 /**
  * Etag-aware per-secret member removal (migration): smSetSecretAccess only
  * merges, so legacy members from earlier writes persist until explicitly
- * stripped. Tolerates a not-yet-created secret (404) with a false return.
+ * stripped. A missing secret (404) is a clean no-op; every other error
+ * propagates and the removal is verified after writing.
  */
 export const smRemoveSecretMember = async (
   auth: AuthClient,
@@ -499,12 +500,9 @@ export const smRemoveSecretMember = async (
   secretId: string,
   member: string
 ): Promise<boolean> => {
-  let policy: any;
-  try {
-    policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}/getIamPolicy`);
-  } catch {
-    return false; // secret does not exist yet
-  }
+  // Only a 404 means "secret absent" (auditor round 7) — a 403 or etag
+  // conflict must propagate, not read as success.
+  const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}/getIamPolicy`);
   const bindings = policy.bindings || [];
   const binding = bindings.find((b: any) => b.role === 'roles/secretmanager.secretAccessor');
   if (!binding || !binding.members.includes(member)) return false;
@@ -514,6 +512,13 @@ export const smRemoveSecretMember = async (
     method: 'POST',
     body: { policy: { bindings, etag: policy.etag } },
   });
+  // Verify: a lost update (etag conflict swallowed upstream) must not pass
+  // as a completed removal.
+  const verify: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}/getIamPolicy`);
+  const stillPresent = (verify.bindings || []).some(
+    (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
+  );
+  if (stillPresent) throw new Error('per-secret member removal did not persist (concurrent policy write?)');
   return true;
 };
 
@@ -570,6 +575,21 @@ export async function revokeRole(
     }
   }
   return false;
+}
+
+/** Authoritative actAs check: true when the CALLER holds the permission on
+ * the SA directly OR through any inherited/group binding. */
+export async function gcpCallerCanActAs(
+  auth: AuthClient,
+  projectId: string,
+  accountId: string
+): Promise<boolean> {
+  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}:testIamPermissions`;
+  const result = await gcpFetch(auth, url, {
+    method: 'POST',
+    body: { permissions: ['iam.serviceAccounts.actAs'] },
+  });
+  return (result.permissions || []).includes('iam.serviceAccounts.actAs');
 }
 
 /** Read a single service account's own IAM policy (who can act as it). */

@@ -12,6 +12,7 @@ import {
   revokeRole,
   gcpGetIamPolicy,
   gcpGetServiceAccountPolicy,
+  gcpCallerCanActAs,
   grantRoleOnServiceAccount,
   createVm,
   deleteVm,
@@ -225,7 +226,19 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     // VM is destroyed later in this run — its identity gets nothing.
     const legacyMember = `serviceAccount:${legacySaEmail}`;
     for (const secretId of ['github-pat', 'discord-bot-token']) {
-      const removed = await smRemoveSecretMember(auth, projectId, secretId, legacyMember).catch(() => false);
+      let removed = false;
+      try {
+        removed = await smRemoveSecretMember(auth, projectId, secretId, legacyMember);
+      } catch (e: any) {
+        // 404 = the secret does not exist yet on this project — no stale
+        // binding possible. Anything else is a failed migration.
+        if (!/404|NOT_FOUND/i.test(e.message || '')) {
+          throw new CLIError(
+            `Could not remove the legacy SA's access from secret ${secretId}: ${e.message}. ` +
+            'A defused identity must not keep boot-secret access — fix IAM permissions and re-run init.'
+          );
+        }
+      }
       if (removed) info(`  Removed legacy SA access from secret ${secretId}`);
     }
   }
@@ -302,10 +315,21 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
       granted = true;
       info(`  Granted roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}`);
     } catch (e: any) {
-      const saPolicy = await gcpGetServiceAccountPolicy(auth, projectId, runtimeAccountId);
-      const binding = (saPolicy.bindings || []).find((b: any) => b.role === 'roles/iam.serviceAccountUser');
-      const alreadyHolds = binding?.members?.includes(`user:${runtimeOperatorEmail}`) ||
-        binding?.members?.includes(smMember(runtimeOperatorEmail)) || false;
+      // Direct-binding check first; testIamPermissions covers inherited
+      // and group roles the policy read cannot see (auditor round 7).
+      let alreadyHolds = false;
+      try {
+        const saPolicy = await gcpGetServiceAccountPolicy(auth, projectId, runtimeAccountId);
+        const binding = (saPolicy.bindings || []).find((b: any) => b.role === 'roles/iam.serviceAccountUser');
+        alreadyHolds = binding?.members?.includes(`user:${runtimeOperatorEmail}`) ||
+          binding?.members?.includes(smMember(runtimeOperatorEmail)) || false;
+        if (!alreadyHolds) {
+          alreadyHolds = await gcpCallerCanActAs(auth, projectId, runtimeAccountId);
+          if (alreadyHolds) info(`  Operator holds effective actAs on ${runtimeSa.email} via an inherited role`);
+        }
+      } catch {
+        // policy read failed too — the explicit error below is the answer
+      }
       if (!alreadyHolds) {
         throw new CLIError(
           `Could not grant roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail} ` +
