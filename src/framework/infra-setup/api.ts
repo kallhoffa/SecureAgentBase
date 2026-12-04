@@ -391,8 +391,16 @@ export const smAddVersion = async (token: string, projectId: string, secretId: s
  * stale members (e.g. the default compute SA after the runtime identity
  * takes over) persist until explicitly stripped. */
 export const smRemoveSecretMember = async (token: string, projectId: string, secretId: string, member: string): Promise<boolean> => {
-  // Only a genuine 404/NOT_FOUND means the secret is absent — a transient
-  // or permission error must propagate, never read as "already clean".
+  // Preflight existence: getIamPolicy on a NONEXISTENT secret returns 403
+  // PERMISSION_DENIED (not 404), so tolerance by status alone cannot
+  // distinguish fresh from forbidden. The plain GET returns a clean 404
+  // for absent secrets — use it first, then read the policy.
+  try {
+    await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}`, token);
+  } catch (e: any) {
+    if (/404|NOT_FOUND/i.test(e.message || '')) return false; // secret absent
+    throw e; // exists but unreadable, or transient — the policy read decides
+  }
   const policy: any = await gcpApiFetch(`${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, token, { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) });
   const bindings = policy.bindings || [];
   const matching = bindings.filter(
