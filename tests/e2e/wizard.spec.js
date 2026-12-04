@@ -581,7 +581,7 @@ test.describe('Wizard E2E Regression', () => {
         for (const zone of zones) {
           try {
             const resp = await fetch(
-              `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`,
+              `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`,
               { headers: { Authorization: `Bearer ${E2E_GCP_TOKEN}` } }
             );
             if (resp.ok) {
@@ -732,7 +732,7 @@ test.describe('Wizard E2E Regression', () => {
           let full = '';
           try {
             const resp = await fetch(
-              `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${foundVmZone || 'us-east1-b'}/instances/${instanceName}/serialPort?port=1`,
+              `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${foundVmZone || 'us-east1-b'}/instances/${instanceName}/serialPortOutput?port=1`,
               { headers: { Authorization: `Bearer ${E2E_GCP_TOKEN}` } }
             );
             if (resp.ok) {
@@ -844,7 +844,7 @@ test.describe('Wizard E2E Regression', () => {
             if (E2E_GCP_TOKEN) {
               try {
                 const serialResp = await fetch(
-                  `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${foundVmZone || 'us-east1-b'}/instances/${instanceName}/serialPort?port=1`,
+                  `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${foundVmZone || 'us-east1-b'}/instances/${instanceName}/serialPortOutput?port=1`,
                   { headers: { Authorization: `Bearer ${E2E_GCP_TOKEN}` } }
                 );
                 if (serialResp.ok) {
@@ -924,7 +924,7 @@ test.describe('Wizard E2E Regression', () => {
         for (const zone of zones) {
           try {
             const resp = await fetch(
-              `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`,
+              `https://compute.googleapis.com/compute/v1/projects/${stagingProjectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`,
               { headers: { Authorization: `Bearer ${E2E_GCP_TOKEN}` } }
             );
             if (resp.ok) {

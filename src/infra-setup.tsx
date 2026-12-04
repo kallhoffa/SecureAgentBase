@@ -973,7 +973,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       const instanceName = 'secureagent-manager';
       
       const response = await fetch(
-        `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`,
+        `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`,
         { headers: { 'Authorization': `Bearer ${token}` } }
       );
       
@@ -2630,7 +2630,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         const instanceName = 'secureagent-manager';
         
         const response = await fetch(
-          `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`,
+          `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`,
           { headers: { 'Authorization': `Bearer ${token}` } }
         );
         
@@ -2957,14 +2957,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       { key: 'vite_app_name', value: projectName || 'MyApp' },
       { key: 'template_repo', value: 'kallhoffa/SecureAgentBase' },
       { key: 'opencode_model', value: 'opencode/big-pickle' },
-      // TRUE is REQUIRED: the wizard's completion signaling polls the
-      // interactive serial console endpoint (/serialPort?port=1) for boot
-      // markers (KIMAKI_BOT_ONLINE etc.) — that endpoint 404s without the
-      // flag. The October audit's claim that reads need no flag was wrong
-      // for this endpoint. Residual exposure is bounded: interactive serial
-      // login additionally requires IAM compute.instanceAdmin + an SSH key
-      // in project metadata.
-      { key: 'serial-port-enable', value: 'TRUE' },
+      // FALSE: interactive serial-console login stays off. Boot markers are
+      // read via the getSerialPortOutput endpoint (read-only, no flag
+      // required) — the earlier /serialPortOutput?port=1 console-stream reads
+      // required the flag and forced it TRUE (v1.5.13-v1.5.15).
+      { key: 'serial-port-enable', value: 'FALSE' },
       { key: 'enable-oslogin', value: 'TRUE' },
     ];
     return { items };
