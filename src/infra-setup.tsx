@@ -979,7 +979,12 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       
       if (response.ok) {
         const data = await response.json();
-        setVmLogs(data.contents || 'No serial port output available yet.');
+        // getSerialPortOutput returns newline-separated base64 chunks
+        // (unlike the old console endpoint's plaintext) — decode or every
+        // boot-marker regex below fails to match.
+        const decoded = (data.contents || '')
+          .split('\n').map((l: string) => { try { return atob(l); } catch { return l; } }).join('\n');
+        setVmLogs(decoded || 'No serial port output available yet.');
       } else {
         const err = await response.json();
         setVmLogs(`Error fetching logs: ${err.error?.message || 'Unknown error'}`);
@@ -2636,7 +2641,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         
         if (response.ok) {
           const data = await response.json();
-          const logs = data.contents || '';
+          // base64-decode (getSerialPortOutput) — plaintext regexes follow.
+          const logs = (data.contents || '')
+            .split('\n').map((l: string) => { try { return atob(l); } catch { return l; } }).join('\n');
           
           // Keep a short tail for the init modal
           setVmInitLogTail(logs.split('\n').slice(-12).join('\n'));
