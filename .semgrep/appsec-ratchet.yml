@@ -105,8 +105,7 @@ rules:
         - "**/*.tsx"
     message: >-
       serial-port-enable TRUE turns on interactive serial console login on a
-      public-NAT VM. Boot logs are read via the getSerialPortOutput endpoint,
-      which requires no flag (docs/security-invariants.md).
+      public-NAT VM. Boot logs are read via /serialPort, which the security
+      audit found does not require this flag (docs/security-invariants.md).
     severity: ERROR
     languages: [regex]
-

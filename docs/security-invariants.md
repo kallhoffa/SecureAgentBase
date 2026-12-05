@@ -54,13 +54,14 @@ Keep it current: when the auditor or CI catches a new anti-pattern, add the inva
 
 ## Corrections
 
-- **serial-port-enable stays FALSE; boot logs are read via
-  getSerialPortOutput** (2026-12-05): the interactive serial console
-  endpoint (`/serialPort?port=1`) does require the flag — that dependency
-  is why v1.5.13-v1.5.15 briefly forced it TRUE. The correct resolution was
-  to switch every reader (wizard completion polling and the e2e suite) to
-  the read-only `getSerialPortOutput` endpoint, which needs no flag and
-  leaves interactive serial login disabled.
+- **serial-port-enable: testing FALSE** (2026-12-05): the wizard polls
+  `/serialPort?port=1` — the only browser-reachable serial endpoint
+  (probed: `getSerialPortOutput` is CORS-blocked in every form). The
+  auditor's position is that this read works without the flag; v1.5.15's
+  first-test pass partially supports that (the wizard's own reads may
+  have worked with flag=FALSE). The second-test 404s may have been a
+  zone-sweep issue in the e2e, not a flag dependency. This entry will
+  be updated with the gate result.
 
 ## Process
 

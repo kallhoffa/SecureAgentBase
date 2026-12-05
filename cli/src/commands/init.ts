@@ -702,9 +702,8 @@ async function stepCreateVm(auth: AuthClient, config: any, args: InitArgs): Prom
     firebase_staging_config: JSON.stringify(config.firebaseStaging || {}),
     firebase_production_config: JSON.stringify(config.firebaseProduction || {}),
     vite_app_name: 'SecureAgentBase',
-    // FALSE: interactive serial-console login stays off; boot logs are
-    // read via getSerialPortOutput (fetchVmLogs below), which requires
-    // no flag.
+    // FALSE: interactive serial-console login stays off. Testing the
+    // auditor's position that /serialPort reads work without the flag.
     'serial-port-enable': 'FALSE',
     'enable-oslogin': 'TRUE',
   };
