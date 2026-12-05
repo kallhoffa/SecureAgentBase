@@ -54,18 +54,14 @@ Keep it current: when the auditor or CI catches a new anti-pattern, add the inva
 
 ## Corrections
 
-- **serial-port-enable stays TRUE — the wizard requires the console endpoint**
-  (2026-12-05, CORS-probed): the wizard's completion detection polls
-  `/serialPort?port=1` from the BROWSER, and Google's compute API CORS
-  allowlist **only** includes that endpoint — `getSerialPortOutput` is
-  CORS-blocked in every form (GET, POST, with or without port param),
-  the same class of method-specific CORS limitation found on Secret
-  Manager's `:getIamPolicy` and Cloud Billing's `getIamPolicy`. The
-  console endpoint requires `serial-port-enable=TRUE`. Server-side code
-  (the CLI's `fetchVmLogs`) uses `getSerialPortOutput` (no CORS, no
-  flag). Residual exposure is bounded: interactive serial login
-  additionally requires `compute.instanceAdmin` AND an SSH key in
-  project metadata — and only the operator's own VMs carry the flag.
+- **serial-port-enable: testing FALSE** (2026-12-05): the wizard polls
+  `/serialPort?port=1` — the only browser-reachable serial endpoint
+  (probed: `getSerialPortOutput` is CORS-blocked in every form). The
+  auditor's position is that this read works without the flag; v1.5.15's
+  first-test pass partially supports that (the wizard's own reads may
+  have worked with flag=FALSE). The second-test 404s may have been a
+  zone-sweep issue in the e2e, not a flag dependency. This entry will
+  be updated with the gate result.
 
 ## Process
 

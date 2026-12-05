@@ -702,11 +702,9 @@ async function stepCreateVm(auth: AuthClient, config: any, args: InitArgs): Prom
     firebase_staging_config: JSON.stringify(config.firebaseStaging || {}),
     firebase_production_config: JSON.stringify(config.firebaseProduction || {}),
     vite_app_name: 'SecureAgentBase',
-    // TRUE: the web wizard's completion detection requires it (the only
-    // CORS-OK serial endpoint from a browser needs the flag). The CLI's
-    // fetchVmLogs uses getSerialPortOutput server-side (no CORS, no flag
-    // needed), but the flag value is shared with the wizard's VM.
-    'serial-port-enable': 'TRUE',
+    // FALSE: interactive serial-console login stays off. Testing the
+    // auditor's position that /serialPort reads work without the flag.
+    'serial-port-enable': 'FALSE',
     'enable-oslogin': 'TRUE',
   };
 

@@ -2957,13 +2957,12 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       { key: 'vite_app_name', value: projectName || 'MyApp' },
       { key: 'template_repo', value: 'kallhoffa/SecureAgentBase' },
       { key: 'opencode_model', value: 'opencode/big-pickle' },
-      // TRUE is REQUIRED: the wizard's completion detection polls
-      // /serialPort?port=1 — the ONLY serial endpoint Google's compute API
-      // allows via browser CORS (probed 2026-12-05: serialPortOutput is
-      // CORS-blocked in every form). The interactive console endpoint
-      // requires this flag. Interactive serial login still additionally
-      // requires compute.instanceAdmin + an SSH key in project metadata.
-      { key: 'serial-port-enable', value: 'TRUE' },
+      // FALSE per the security audit: interactive serial-console login stays
+      // off. The wizard polls /serialPort?port=1 — the only browser-reachable
+      // serial endpoint (probed: serialPortOutput is CORS-blocked in every
+      // form). Testing the auditor's position that this read works without
+      // the flag.
+      { key: 'serial-port-enable', value: 'FALSE' },
       { key: 'enable-oslogin', value: 'TRUE' },
     ];
     return { items };
