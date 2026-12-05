@@ -11,6 +11,14 @@ const E2E_USER = {
 // GCP access token: generated in CI via gcloud auth print-access-token (WIF impersonation)
 const E2E_GCP_TOKEN = process.env.E2E_GCP_TOKEN || '';
 
+// getSerialPortOutput returns newline-separated base64 chunks (unlike the
+// old /serialPort console endpoint's plaintext) — decode before any regex.
+const decodeSerial = (contents) =>
+  String(contents || '')
+    .split('\n')
+    .map((l) => { try { return Buffer.from(l, 'base64').toString('utf-8'); } catch { return l; } })
+    .join('\n');
+
 const E2E_GCP_PROJECT_ID = process.env.E2E_GCP_PROJECT_ID || '';
 
 // Real Firebase configs from env vars
@@ -586,7 +594,7 @@ test.describe('Wizard E2E Regression', () => {
             );
             if (resp.ok) {
               const data = await resp.json();
-              serialOutput = data.contents || '';
+              serialOutput = decodeSerial(data.contents);
               foundVmZone = zone;
               break;
             }
@@ -736,7 +744,7 @@ test.describe('Wizard E2E Regression', () => {
               { headers: { Authorization: `Bearer ${E2E_GCP_TOKEN}` } }
             );
             if (resp.ok) {
-              full = (await resp.json()).contents || '';
+              full = decodeSerial((await resp.json()).contents);
             }
           } catch (e) {
             console.log(`Staging deploy test: post-deploy serial fetch error — ${e.message}`);
@@ -849,7 +857,7 @@ test.describe('Wizard E2E Regression', () => {
                 );
                 if (serialResp.ok) {
                   const sd = await serialResp.json();
-                  const full = sd.contents || '';
+                  const full = decodeSerial(sd.contents);
                   const tail = full.slice(-3000);
                   console.log(`[diag ${elapsed}s] Serial port (last 3000 chars):\n${tail}`);
                   // Search the FULL buffer for markers — the compact markers
@@ -929,7 +937,7 @@ test.describe('Wizard E2E Regression', () => {
             );
             if (resp.ok) {
               const data = await resp.json();
-              const serialOutput = data.contents || '';
+              const serialOutput = decodeSerial(data.contents);
               // Show the LAST 5000 chars (startup script output appears after boot messages)
               const tail = serialOutput.slice(-5000);
               console.log(`Serial port output at timeout (last 5000 chars from ${zone}):\n${tail}`);
