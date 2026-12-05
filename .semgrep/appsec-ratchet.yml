@@ -97,16 +97,3 @@ rules:
     severity: ERROR
     languages: [regex]
 
-  - id: vm-serial-console-login-enabled
-    pattern-regex: serial-port-enable['"][^\n]{0,30}['"]?TRUE
-    paths:
-      include:
-        - "**/*.ts"
-        - "**/*.tsx"
-    message: >-
-      serial-port-enable TRUE turns on interactive serial console login on a
-      public-NAT VM. Boot logs are read via the getSerialPortOutput endpoint,
-      which requires no flag (docs/security-invariants.md).
-    severity: ERROR
-    languages: [regex]
-

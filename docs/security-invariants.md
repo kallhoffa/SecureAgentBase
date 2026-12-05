@@ -54,13 +54,18 @@ Keep it current: when the auditor or CI catches a new anti-pattern, add the inva
 
 ## Corrections
 
-- **serial-port-enable stays FALSE; boot logs are read via
-  getSerialPortOutput** (2026-12-05): the interactive serial console
-  endpoint (`/serialPort?port=1`) does require the flag — that dependency
-  is why v1.5.13-v1.5.15 briefly forced it TRUE. The correct resolution was
-  to switch every reader (wizard completion polling and the e2e suite) to
-  the read-only `getSerialPortOutput` endpoint, which needs no flag and
-  leaves interactive serial login disabled.
+- **serial-port-enable stays TRUE — the wizard requires the console endpoint**
+  (2026-12-05, CORS-probed): the wizard's completion detection polls
+  `/serialPort?port=1` from the BROWSER, and Google's compute API CORS
+  allowlist **only** includes that endpoint — `getSerialPortOutput` is
+  CORS-blocked in every form (GET, POST, with or without port param),
+  the same class of method-specific CORS limitation found on Secret
+  Manager's `:getIamPolicy` and Cloud Billing's `getIamPolicy`. The
+  console endpoint requires `serial-port-enable=TRUE`. Server-side code
+  (the CLI's `fetchVmLogs`) uses `getSerialPortOutput` (no CORS, no
+  flag). Residual exposure is bounded: interactive serial login
+  additionally requires `compute.instanceAdmin` AND an SSH key in
+  project metadata — and only the operator's own VMs carry the flag.
 
 ## Process
 

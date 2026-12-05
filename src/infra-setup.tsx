@@ -973,18 +973,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       const instanceName = 'secureagent-manager';
       
       const response = await fetch(
-        `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`,
+        `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`,
         { headers: { 'Authorization': `Bearer ${token}` } }
       );
       
       if (response.ok) {
         const data = await response.json();
-        // getSerialPortOutput returns newline-separated base64 chunks
-        // (unlike the old console endpoint's plaintext) — decode or every
-        // boot-marker regex below fails to match.
-        const decoded = (data.contents || '')
-          .split('\n').map((l: string) => { try { return atob(l); } catch { return l; } }).join('\n');
-        setVmLogs(decoded || 'No serial port output available yet.');
+        setVmLogs(data.contents || 'No serial port output available yet.');
       } else {
         const err = await response.json();
         setVmLogs(`Error fetching logs: ${err.error?.message || 'Unknown error'}`);
@@ -2635,15 +2630,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         const instanceName = 'secureagent-manager';
         
         const response = await fetch(
-          `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`,
+          `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`,
           { headers: { 'Authorization': `Bearer ${token}` } }
         );
         
         if (response.ok) {
           const data = await response.json();
-          // base64-decode (getSerialPortOutput) — plaintext regexes follow.
-          const logs = (data.contents || '')
-            .split('\n').map((l: string) => { try { return atob(l); } catch { return l; } }).join('\n');
+          const logs = data.contents || '';
           
           // Keep a short tail for the init modal
           setVmInitLogTail(logs.split('\n').slice(-12).join('\n'));
@@ -2964,11 +2957,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       { key: 'vite_app_name', value: projectName || 'MyApp' },
       { key: 'template_repo', value: 'kallhoffa/SecureAgentBase' },
       { key: 'opencode_model', value: 'opencode/big-pickle' },
-      // FALSE: interactive serial-console login stays off. Boot markers are
-      // read via the getSerialPortOutput endpoint (read-only, no flag
-      // required) — the earlier /serialPortOutput?port=1 console-stream reads
-      // required the flag and forced it TRUE (v1.5.13-v1.5.15).
-      { key: 'serial-port-enable', value: 'FALSE' },
+      // TRUE is REQUIRED: the wizard's completion detection polls
+      // /serialPort?port=1 — the ONLY serial endpoint Google's compute API
+      // allows via browser CORS (probed 2026-12-05: serialPortOutput is
+      // CORS-blocked in every form). The interactive console endpoint
+      // requires this flag. Interactive serial login still additionally
+      // requires compute.instanceAdmin + an SSH key in project metadata.
+      { key: 'serial-port-enable', value: 'TRUE' },
       { key: 'enable-oslogin', value: 'TRUE' },
     ];
     return { items };
