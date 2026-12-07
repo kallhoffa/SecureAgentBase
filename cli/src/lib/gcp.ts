@@ -478,7 +478,10 @@ export const smAddVersion = async (auth: AuthClient, projectId: string, secretId
 };
 
 export const smSetSecretAccess = async (auth: AuthClient, projectId: string, secretId: string, members: string[]): Promise<void> => {
-  const policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+  // GET, not POST (probed 2026-12-07 from Node.js): Secret Manager's
+  // :getIamPolicy endpoint returns 404 for POST requests — the documented
+  // POST form is not implemented. GET with a query param works.
+  const policy = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy?options.requestedPolicyVersion=3`);
   const bindings = policy.bindings || [];
   // Merge into an UNCONDITIONAL binding only: a conditional binding makes the
   // member's access CEL-gated, and the VM's boot fetch fails whenever the
@@ -541,7 +544,7 @@ export const smRemoveSecretMember = async (
     if (/404|NOT_FOUND/i.test(e.message || '')) return false; // secret absent
     throw e;
   }
-  const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+  const policy: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy?options.requestedPolicyVersion=3`);
   const bindings = policy.bindings || [];
   // Multiple bindings for the same role are legal (conditional grants) —
   // process EVERY matching binding, not the first (auditor round 10).
@@ -558,7 +561,7 @@ export const smRemoveSecretMember = async (
     body: { policy: { bindings, etag: policy.etag, version: 3 } },
   });
   // Verify unconditionally: a lost update must not pass as completed.
-  const verify: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+  const verify: any = await gcpFetch(auth, `${SM_BASE}/projects/${projectId}/secrets/${encodeURIComponent(secretId)}:getIamPolicy?options.requestedPolicyVersion=3`);
   const stillPresent = (verify.bindings || []).some(
     (b: any) => b.role === 'roles/secretmanager.secretAccessor' && (b.members || []).includes(member)
   );
