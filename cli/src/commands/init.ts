@@ -24,6 +24,7 @@ import {
   smRemoveSecretMember,
   smSetSecretAccess,
   smMember,
+  gcpFetch,
 } from '../lib/gcp.js';
 import { setupFirebaseProject } from '../lib/firebase.js';
 import { ensureRepo, setGitHubVariable, setupOidc, validatePat } from '../lib/github.js';
@@ -305,17 +306,25 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // Re-assert the runtime SA's per-secret bindings on every init (auditor
   // round 10): a rerun that omits a secret value skips that secret's write
   // step, and the migration above just stripped the legacy member — without
-  // this, the VM's boot fetch 403s. Idempotent merge via smSetSecretAccess;
-  // 404 (secret not created yet) is a clean skip.
+  // this, the VM's boot fetch 403s. On a FRESH project the secrets don't
+  // exist yet — the existence preflight skips cleanly and the binding
+  // happens later when smWriteSecret creates the secret.
   for (const secretId of ['github-pat', 'discord-bot-token']) {
     try {
+      // Existence preflight (same pattern as smRemoveSecretMember): reading
+      // a nonexistent secret's policy 404s and pollutes stderr.
+      try {
+        await gcpFetch(auth, `https://secretmanager.googleapis.com/v1/projects/${projectId}/secrets/${encodeURIComponent(secretId)}`);
+      } catch (e: any) {
+        if (/404|NOT_FOUND/i.test(e.message || '')) continue; // not created yet — skip
+        throw e;
+      }
       const members = [`serviceAccount:${runtimeSa.email}`];
       const opEmail = await auth.getClientEmail();
       if (opEmail) members.push(smMember(opEmail));
       await smSetSecretAccess(auth, projectId, secretId, members);
       info(`  Runtime SA bound to secret ${secretId}`);
     } catch (e: any) {
-      if (/404|NOT_FOUND/i.test(e.message || '')) continue; // secret not created yet
       // Fatal (auditor round 12): a VM created without this binding 403s at
       // boot — fail the run at the cause, not in the startup script.
       throw new CLIError(`Could not bind the runtime SA to secret ${secretId}: ${e.message}. Fix Secret Manager IAM and re-run init.`);
