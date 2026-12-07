@@ -51,17 +51,25 @@ const LandingPage: React.FC = () => {
                 WORKSHOP INSTRUCTIONS — DISPATCH
               </p>
 
+              {/* What it actually looks like: a human on their phone,
+                the agent doing the engineering */}
+              <p className="text-[#A8A29E] text-[10px] mb-2 pl-6 pr-6">you, from your phone:</p>
               <p className="text-[#E7E5E4] mb-4 break-words leading-relaxed pl-6 pr-6">
-                @agent Add Stripe webhook handling with idempotency keys, update the Firestore
-                security rules for tenant isolation, and run the security scans before opening a
-                staging PR.
+                hey can you add stripe webhooks? dont want to double-charge anyone
+              </p>
+              <p className="text-[#A8A29E] text-[10px] mb-2 pl-6 pr-6">the agent:</p>
+              <p className="text-[#D6D3D1] mb-3 break-words leading-relaxed pl-6 pr-6">
+                On it. Adding webhook handlers with idempotency keys so duplicate
+                events are ignored. Running the checks now.
               </p>
               <div className="space-y-1.5 text-[#6EE7B7] leading-relaxed border-t border-[#3D3A36] pt-3 pl-6 pr-6">
-                <p><span className="text-[#A8A29E]">→</span> spec drafted, validated</p>
-                <p><span className="text-[#A8A29E]">→</span> rules and handler, 40 tests pass</p>
-                <p><span className="text-[#A8A29E]">→</span> scan clean, 0 findings</p>
-                <p><span className="text-[#A8A29E]">→</span> staging PR open, your call</p>
+                <p><span className="text-[#A8A29E]">→</span> 40 tests pass, scan clean</p>
+                <p><span className="text-[#A8A29E]">→</span> staging PR open, ready to merge</p>
               </div>
+              <p className="text-[#A8A29E] text-[10px] mt-3 mb-2 pl-6 pr-6">you:</p>
+              <p className="text-[#E7E5E4] break-words leading-relaxed pl-6 pr-6">
+                yep go for it
+              </p>
             </div>
 
             <p className="text-xs text-[#57534E] mt-6">
