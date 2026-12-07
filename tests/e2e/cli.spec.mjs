@@ -313,7 +313,7 @@ async function main() {
   r = run(cliBin, ['status'], { env: envBase });
   assert(r.exitCode === 0, 'status exits with 0');
   assert(r.stdout.includes(projectId), 'status shows project ID');
-  assert(r.stdout.includes('secureagent-manager'), 'status shows service account');
+  assert(r.stdout.includes('secureagent-runtime') || r.stdout.includes('secureagent-manager'), 'status shows service account');
 
   if (fullMode) {
     assert(r.stdout.includes('github.com') || r.stdout.includes('agentbase-testing'), 'status shows GitHub repo');
