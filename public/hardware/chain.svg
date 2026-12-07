@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 188" width="24" height="94" fill="none" aria-label="Steel suspension chain">
+  <defs>
+    <linearGradient id="steelBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B8B2AC" />
+      <stop offset="35%" stop-color="#A8A29E" />
+      <stop offset="75%" stop-color="#78716C" />
+      <stop offset="100%" stop-color="#57534E" />
+    </linearGradient>
+    <linearGradient id="lowerRightShadow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#57534E" stop-opacity="0" />
+      <stop offset="100%" stop-color="#57534E" stop-opacity="0.65" />
+    </linearGradient>
+  </defs>
+
+  
+  <path d="M16 0H32V12C32 15.3 29.3 18 26 18H22C18.7 18 16 15.3 16 12V0Z" fill="#78716C" />
+  <circle cx="24" cy="9" r="3" fill="#FAF9F6" />
+
+  
+  <g transform="translate(14, 16)">
+    <rect x="0" y="0" width="20" height="36" rx="10" stroke="url(#steelBody)" stroke-width="5" />
+    <path d="M3.2 11C3.2 6.2 6.3 3.4 10.5 3.4" stroke="#E7E5E4" stroke-width="1.6" stroke-linecap="round" opacity="0.75" />
+    <path d="M16.8 25C16.8 29.8 13.7 32.6 9.5 32.6" stroke="url(#lowerRightShadow)" stroke-width="2" stroke-linecap="round" />
+  </g>
+
+  
+  <g transform="translate(14, 38)">
+    <rect x="0" y="0" width="20" height="36" rx="10" stroke="url(#steelBody)" stroke-width="5" />
+    <path d="M3.2 11C3.2 6.2 6.3 3.4 10.5 3.4" stroke="#E7E5E4" stroke-width="1.6" stroke-linecap="round" opacity="0.75" />
+    <path d="M16.8 25C16.8 29.8 13.7 32.6 9.5 32.6" stroke="url(#lowerRightShadow)" stroke-width="2" stroke-linecap="round" />
+  </g>
+
+  
+  <g transform="translate(14, 60)">
+    <rect x="0" y="0" width="20" height="36" rx="10" stroke="url(#steelBody)" stroke-width="5" />
+    <path d="M3.2 11C3.2 6.2 6.3 3.4 10.5 3.4" stroke="#E7E5E4" stroke-width="1.6" stroke-linecap="round" opacity="0.75" />
+    <path d="M16.8 25C16.8 29.8 13.7 32.6 9.5 32.6" stroke="url(#lowerRightShadow)" stroke-width="2" stroke-linecap="round" />
+  </g>
+
+  
+  <g transform="translate(14, 82)">
+    <rect x="0" y="0" width="20" height="36" rx="10" stroke="url(#steelBody)" stroke-width="5" />
+    <path d="M3.2 11C3.2 6.2 6.3 3.4 10.5 3.4" stroke="#E7E5E4" stroke-width="1.6" stroke-linecap="round" opacity="0.75" />
+    <path d="M16.8 25C16.8 29.8 13.7 32.6 9.5 32.6" stroke="url(#lowerRightShadow)" stroke-width="2" stroke-linecap="round" />
+  </g>
+
+  
+  <g transform="translate(14, 104)">
+    <rect x="0" y="0" width="20" height="36" rx="10" stroke="url(#steelBody)" stroke-width="5" />
+    <path d="M3.2 11C3.2 6.2 6.3 3.4 10.5 3.4" stroke="#E7E5E4" stroke-width="1.6" stroke-linecap="round" opacity="0.75" />
+    <path d="M16.8 25C16.8 29.8 13.7 32.6 9.5 32.6" stroke="url(#lowerRightShadow)" stroke-width="2" stroke-linecap="round" />
+  </g>
+</svg>

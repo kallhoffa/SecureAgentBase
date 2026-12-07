@@ -31,11 +31,11 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
     // The sign rail: a steel strip bolted to the top of the workshop wall.
     // It holds the labels (nav links) and the sign-out clipboard (auth).
     // The screws at each end say: permanent infrastructure, part of the building.
-    <nav className="bg-[#F0EEE8] border-b-2 border-[#C8D4E0] fixed w-full top-8 z-50 shadow-sm">
+    <nav className="rail-texture border-b-2 border-[#C8D4E0] fixed w-full top-8 z-50 shadow-sm">
       {/* Rail mounting screws: left and right edges */}
       <div className="max-w-6xl mx-auto px-4">
         <div className="relative flex items-center justify-between h-14">
-          <span className="screw" style={{ top: '50%', left: '0', transform: 'translateY(-50%)' }}></span>
+          <span className="screw-rail" style={{ top: '50%', left: '8px', transform: 'translateY(-50%)' }}></span>
 
           <Link to="/" className="flex items-center min-w-0 ml-6">
             <h1 className="text-lg sm:text-xl font-bold text-[#1C1917] truncate tracking-tight">
@@ -101,7 +101,7 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
             )}
           </div>
 
-          <span className="screw" style={{ top: '50%', right: '0', transform: 'translateY(-50%)' }}></span>
+          <span className="screw-rail" style={{ top: '50%', right: '8px', transform: 'translateY(-50%)' }}></span>
         </div>
       </div>
     </nav>

@@ -33,68 +33,65 @@ code {
   background-size: 24px 24px;
 }
 
-/* === Makerspace mounting hardware == */
+/* === Makerspace mounting hardware (SVG assets in /hardware/) === */
 
-/* Corner screws: small circles with a slot line, Phillips-head style.
+/* Corner screws: Phillips-head metallic, 10px, SVG asset.
    Placed with absolute positioning inside a relative container. */
 .screw {
   position: absolute;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #D6D3D1 0%, #A8A29E 40%, #78716C 60%, #D6D3D1 100%);
-  border: 1px solid #78716C;
-  box-shadow: inset 0 1px 2px rgba(0,0,0,0.15), 0 1px 2px rgba(28,25,23,0.1);
-}
-.screw::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 6px;
-  height: 1.5px;
-  background: #57534E;
-  transform: translate(-50%, -50%) rotate(38deg);
-  border-radius: 1px;
+  background: url('/hardware/screw.svg') center / contain no-repeat;
 }
 .screw-tl { top: 8px; left: 8px; }
 .screw-tr { top: 8px; right: 8px; }
 .screw-bl { bottom: 8px; left: 8px; }
 .screw-br { bottom: 8px; right: 8px; }
 
-/* Chain links: overlapping ovals for hanging elements.
-   Placed inline at the top of a chained container. */
-.chain {
-  display: flex;
-  justify-content: center;
-  gap: -2px;
-  margin-bottom: -6px;
-  position: relative;
-  z-index: 1;
-}
-.chain-link {
-  width: 10px;
-  height: 16px;
-  border: 2px solid #78716C;
-  border-radius: 50%;
-  margin-right: -4px;
-  background: transparent;
+/* Rail screws: larger Phillips-head for the nav bar's structural mounts.
+   14px, SVG asset. */
+.screw-rail {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: url('/hardware/screw-rail.svg') center / contain no-repeat;
 }
 
-/* Pushpin: a small round-head pin at the top of a card.
-   Placed with absolute positioning at the top center. */
+/* Pushpin: teal dome with shadow, SVG asset.
+   Placed with absolute positioning at the top center of a card. */
 .pushpin {
   position: absolute;
-  top: -6px;
+  top: -7px;
   left: 50%;
   transform: translateX(-50%);
   width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #0F766E, #0D5F59);
-  border: 1px solid #0A5049;
-  box-shadow: 0 2px 3px rgba(28,25,23,0.2);
+  height: 14px;
+  background: url('/hardware/pushpin.svg') center / contain no-repeat;
   z-index: 1;
+}
+
+/* Hero chain: the lobby board's suspension, SVG asset.
+   One chain, centered, rising from the board to unseen mounting above. */
+.hero-chain {
+  display: flex;
+  justify-content: center;
+  margin-bottom: -2px;
+  position: relative;
+  z-index: 1;
+}
+.hero-chain-link {
+  display: none; /* replaced by .hero-chain-svg */
+}
+.hero-chain-svg {
+  width: 24px;
+  height: 94px;
+  background: url('/hardware/chain.svg') center / contain no-repeat;
+}
+
+/* Nav rail texture: subtle grain on aged paper, repeating SVG pattern */
+.rail-texture {
+  background: url('/hardware/rail-texture.svg') center / 240px 56px repeat-x,
+              #F0EEE8;
 }
 
 /* Etched-glass lettering: semi-transparent text where the grid texture
@@ -128,25 +125,4 @@ code {
   -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(200, 212, 224, 0.8);
   border-radius: 4px;
-}
-
-/* Chain attachment for the hero board: two chains rising to unseen
-   mounting above the screen. Rendered as tall thin elements above
-   the board's top edge. */
-.hero-chain {
-  display: flex;
-  justify-content: center;
-  gap: 0;
-  margin-bottom: -2px;
-  position: relative;
-  z-index: 1;
-}
-.hero-chain-link {
-  width: 9px;
-  height: 22px;
-  border: 2.5px solid #78716C;
-  border-radius: 50%;
-  margin-right: -5px;
-  background: transparent;
-  box-shadow: inset 0 1px 1px rgba(0,0,0,0.08);
 }

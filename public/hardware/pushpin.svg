@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 18" width="12" height="14" fill="none" aria-hidden="true">
+  <defs>
+    <radialGradient id="tealPinDome" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.55" />
+      <stop offset="35%" stop-color="#0F766E" />
+      <stop offset="100%" stop-color="#0A5049" />
+    </radialGradient>
+  </defs>
+  
+  <ellipse cx="8" cy="10.2" rx="6.2" ry="6" fill="#1C1917" opacity="0.2" />
+  
+  <circle cx="8" cy="8.5" r="6" fill="url(#tealPinDome)" stroke="#0A5049" stroke-width="1" />
+</svg>

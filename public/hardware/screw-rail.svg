@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
+  <defs>
+    <radialGradient id="railScrewGrad" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#BCB6B0" />
+      <stop offset="65%" stop-color="#A8A29E" />
+      <stop offset="100%" stop-color="#78716C" />
+    </radialGradient>
+  </defs>
+  
+  <circle cx="9" cy="9.6" r="7.2" fill="#1C1917" opacity="0.14" />
+  
+  <circle cx="9" cy="9" r="6.8" fill="url(#railScrewGrad)" stroke="#78716C" stroke-width="1.1" />
+  
+  <path d="M5.6 9H12.4M9 5.6V12.4" stroke="#57534E" stroke-width="1.6" stroke-linecap="round" />
+</svg>
