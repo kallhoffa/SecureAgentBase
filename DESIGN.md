@@ -96,6 +96,41 @@ The back wall of the makerspace. Simple, utilitarian. The maker's mark
 (copyright), the safety notices (privacy/terms), and the address
 (GitHub link). No decorative columns.
 
+## Mounting Rules (2026-12-07, refined)
+
+Nothing floats naked above the grid. Every element is mounted with
+visible hardware, and the hardware says what the element IS:
+
+1. **Code blocks: corner screws.** All code surfaces (hero mock, CLI
+   snippets, any future terminal output) get four screws. Screws say:
+   permanent, official, bolted. Code does not move.
+2. **The hero is a lobby board: frosted glass, hung from chains to
+   unseen mounting above the screen.** The hero panel is the largest
+   element on the page — the directory board you read when you walk
+   into a building. Frosted glass (semi-transparent warm backdrop,
+   backdrop-filter blur) with chain attachments at the top.
+3. **Pinned cards: pushpin.** Forms, procedures, checklists — anything
+   temporary that a person updates.
+4. **Flat cards: no hardware.** Tool-drawer labels painted directly
+   on the pegboard.
+5. **Etched-glass lettering: stylistic labels only.** Semi-transparent
+   text where the grid texture shows through, like sandblasted lobby
+   lettering. Station markers, section origins. Never body text,
+   never code, never functional instructions — those are fully
+   opaque on solid surfaces.
+
+**Text placement rule:** no text floats directly above grid lines
+with nothing behind it. Body text sits on solid surfaces (opaque
+panels, cards). Naked text above the grid is hard to read — the
+grid competes with the letters. Section headings may sit on the
+grid ONLY if they are etched (large, stylistic) — anything smaller
+or denser needs a solid surface behind it.
+
+**Chains are for the hero only.** The lobby board hangs. Code blocks
+do NOT get chains — they get screws. A chain above a code snippet
+inside a card is redundant attachment (the card is already pinned;
+the code inside it is screwed).
+
 ## What this design explicitly rejects
 
 - Cold dark mode (the makerspace is warm and lit)

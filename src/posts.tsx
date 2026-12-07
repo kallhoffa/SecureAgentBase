@@ -7,62 +7,77 @@ const LandingPage: React.FC = () => {
   return (
     <div className="graph-paper min-h-screen">
       <div className="max-w-5xl mx-auto px-4 pt-16 pb-8 sm:pt-24">
-        {/* HERO */}
-        <div className="text-center mb-12 sm:mb-16">
-          <p className="text-sm font-semibold text-[#0F766E] mb-4">
-            SecureAgentBase
-          </p>
-
-          <h1 className="text-4xl sm:text-6xl font-bold text-[#1C1917] mb-4 leading-tight tracking-tight">
-            Ship from your phone.
-          </h1>
-
-          <p className="text-lg sm:text-xl text-[#57534E] mb-10">
-            Agents build. The pipeline <span className="text-[#0F766E] font-semibold">proves it</span>. You ship.
-          </p>
-
-          {/* THE INSTRUCTION PLAQUE: screwed to the wall.
-              Solid dark background, corner screws, official feel.
-              The "from your phone" label is etched glass — stylistic, not functional. */}
-          <div className="relative max-w-2xl mx-auto bg-[#1C1917] rounded-sm p-5 sm:p-6 text-left font-mono text-xs sm:text-sm shadow-lg border-2 border-[#3D3A36] mb-4">
-            {/* Corner screws — this plaque isn't going anywhere */}
-            <span className="screw screw-tl"></span>
-            <span className="screw screw-tr"></span>
-            <span className="screw screw-bl"></span>
-            <span className="screw screw-br"></span>
-
-            {/* Etched-glass label: the grid shows through like sandblasted lettering */}
-            <p className="etch-dark text-[10px] mb-3 pl-6">
-              WORKSHOP INSTRUCTIONS — DISPATCH
-            </p>
-
-            <p className="text-[#E7E5E4] mb-4 break-words leading-relaxed pl-6 pr-6">
-              @agent Add Stripe webhook handling with idempotency keys, update the Firestore
-              security rules for tenant isolation, and run the security scans before opening a
-              staging PR.
-            </p>
-            <div className="space-y-1.5 text-[#6EE7B7] leading-relaxed border-t border-[#3D3A36] pt-3 pl-6 pr-6">
-              <p><span className="text-[#A8A29E]">→</span> spec drafted, validated</p>
-              <p><span className="text-[#A8A29E]">→</span> rules and handler, 40 tests pass</p>
-              <p><span className="text-[#A8A29E]">→</span> scan clean, 0 findings</p>
-              <p><span className="text-[#A8A29E]">→</span> staging PR open, your call</p>
-            </div>
+        {/* THE LOBBY BOARD: frosted glass hung from chains.
+            The first thing you read when you walk into the workshop. */}
+        <div className="max-w-3xl mx-auto mb-14 sm:mb-16">
+          {/* Chains to unseen mounting above the screen */}
+          <div className="hero-chain">
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
+            <span className="hero-chain-link"></span>
           </div>
 
-          <p className="text-xs text-[#57534E] mb-12 sm:mb-16">
-            Open source. Read the code before you trust it.
-            {' '}<a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="text-[#0F766E] hover:underline">GitHub</a>
-          </p>
+          {/* Frosted-glass lobby board */}
+          <div className="lobby-board p-6 sm:p-10 text-center">
+            <p className="text-sm font-semibold text-[#0F766E] mb-4">
+              SecureAgentBase
+            </p>
+
+            <h1 className="text-4xl sm:text-6xl font-bold text-[#1C1917] mb-4 leading-tight tracking-tight">
+              Ship from your phone.
+            </h1>
+
+            <p className="text-lg sm:text-xl text-[#57534E] mb-8">
+              Agents build. The pipeline <span className="text-[#0F766E] font-semibold">proves it</span>. You ship.
+            </p>
+
+            {/* THE INSTRUCTION PLAQUE: screwed to the lobby board.
+                Solid dark — inside the frosted case, the instructions are
+                engraved metal, the thing that stays when everything else changes. */}
+            <div className="relative max-w-xl mx-auto bg-[#1C1917] rounded-sm p-5 text-left font-mono text-xs sm:text-sm shadow-lg border-2 border-[#3D3A36]">
+              {/* Corner screws */}
+              <span className="screw screw-tl"></span>
+              <span className="screw screw-tr"></span>
+              <span className="screw screw-bl"></span>
+              <span className="screw screw-br"></span>
+
+              <p className="etch-dark text-[10px] mb-3 pl-6">
+                WORKSHOP INSTRUCTIONS — DISPATCH
+              </p>
+
+              <p className="text-[#E7E5E4] mb-4 break-words leading-relaxed pl-6 pr-6">
+                @agent Add Stripe webhook handling with idempotency keys, update the Firestore
+                security rules for tenant isolation, and run the security scans before opening a
+                staging PR.
+              </p>
+              <div className="space-y-1.5 text-[#6EE7B7] leading-relaxed border-t border-[#3D3A36] pt-3 pl-6 pr-6">
+                <p><span className="text-[#A8A29E]">→</span> spec drafted, validated</p>
+                <p><span className="text-[#A8A29E]">→</span> rules and handler, 40 tests pass</p>
+                <p><span className="text-[#A8A29E]">→</span> scan clean, 0 findings</p>
+                <p><span className="text-[#A8A29E]">→</span> staging PR open, your call</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#57534E] mt-6">
+              Open source. Read the code before you trust it.
+              {' '}<a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="text-[#0F766E] hover:underline">GitHub</a>
+            </p>
+          </div>
         </div>
 
-        {/* SETUP STATIONS: two pinned forms on the wall.
-            Pushpin at the top, solid warm paper, etched labels. */}
+        {/* SETUP STATIONS: pinned forms on the wall.
+            Code blocks inside are SCREWED (rule 1), no chains (redundant
+            attachment — the form is already pinned). */}
         <div className="grid md:grid-cols-2 gap-6 mb-12 max-w-3xl mx-auto">
-          {/* Station A: the CLI form, chained code tag */}
           <div className="relative bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 flex flex-col shadow-sm">
             <span className="pushpin"></span>
 
-            {/* Etched-glass station label */}
             <p className="etch-teal text-xs font-semibold mb-3">STATION A — TERMINAL</p>
 
             <h3 className="font-semibold text-lg mb-2 text-[#1C1917]">One-Command Bootstrap</h3>
@@ -71,33 +86,28 @@ const LandingPage: React.FC = () => {
               Credentials stay in your environment.
             </p>
 
-            {/* Chained code tag: the CLI hangs from a chain above the station */}
-            <div className="mb-2">
-              <div className="chain">
-                <span className="chain-link"></span>
-                <span className="chain-link"></span>
-                <span className="chain-link"></span>
-              </div>
-              <div className="bg-[#1C1917] rounded-sm p-3 border border-[#3D3A36]">
-                <code className="text-[#6EE7B7] text-xs font-mono">
-                  <span className="text-[#57534E]">$</span> npm install -g secureagentbase<br/>
-                  <span className="text-[#57534E]">$</span> secureagentbase init
-                </code>
-              </div>
+            {/* Screwed code block — chains removed (the card is the mount) */}
+            <div className="relative bg-[#1C1917] rounded-sm p-3 border border-[#3D3A36]">
+              <span className="screw screw-tl"></span>
+              <span className="screw screw-tr"></span>
+              <span className="screw screw-bl"></span>
+              <span className="screw screw-br"></span>
+              <code className="text-[#6EE7B7] text-xs font-mono pl-5 pr-5 block">
+                <span className="text-[#57534E]">$</span> npm install -g secureagentbase<br/>
+                <span className="text-[#57534E]">$</span> secureagentbase init
+              </code>
             </div>
 
-            <p className="text-[#57534E] text-xs">
+            <p className="text-[#57534E] text-xs mt-3">
               <code className="bg-[#F0EEE8] px-1 rounded">--project-id</code>,{' '}
               <code className="bg-[#F0EEE8] px-1 rounded">--billing-account</code>,{' '}
               <code className="bg-[#F0EEE8] px-1 rounded">--auto-sa</code>
             </p>
           </div>
 
-          {/* Station B: the wizard form */}
           <div className="relative bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 flex flex-col shadow-sm">
             <span className="pushpin"></span>
 
-            {/* Etched-glass station label */}
             <p className="etch-teal text-xs font-semibold mb-3">STATION B — BROWSER</p>
 
             <h3 className="font-semibold text-lg mb-2 text-[#1C1917]">Web Wizard</h3>
@@ -117,8 +127,7 @@ const LandingPage: React.FC = () => {
           </div>
         </div>
 
-        {/* TOOL DRAWERS: flat cards on the grid. No hardware needed —
-            these are the labels painted directly on the pegboard. */}
+        {/* TOOL DRAWERS: flat cards on the grid — pegboard labels. */}
         <div className="grid md:grid-cols-3 gap-4 mb-12 max-w-4xl mx-auto">
           <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-5">
             <h3 className="font-semibold text-base mb-2 text-[#1C1917]">Command From Discord</h3>
@@ -149,12 +158,10 @@ const LandingPage: React.FC = () => {
           </a>
         </div>
 
-        {/* SAFETY POSTER: a single-pinned card on the wall.
-            The numbered instructions feel like a checklist someone posted. */}
+        {/* SAFETY POSTER: pinned procedure on the wall. */}
         <div className="relative max-w-2xl mx-auto bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 sm:p-8">
           <span className="pushpin"></span>
 
-          {/* Etched-glass section label */}
           <p className="etch text-center text-[10px] font-semibold mb-2">WORKSHOP PROCEDURE</p>
           <h2 className="text-xl font-bold text-center mb-6 text-[#1C1917]">How It Works</h2>
 
