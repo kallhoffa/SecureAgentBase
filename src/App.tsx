@@ -38,13 +38,13 @@ const RootLayout: React.FC<RootLayoutProps> = ({ db }) => {
       <div className="pt-24 min-h-[calc(100vh-10rem)]">
         <Outlet />
       </div>
-      <footer className="border-t border-gray-200 mt-8">
-        <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-gray-500">
+      <footer className="border-t border-[#C8D4E0] mt-8">
+        <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-[#57534E]">
           <span>&copy; {new Date().getFullYear()} {appName} &middot; Anthony Kallhoff</span>
           <nav className="flex items-center space-x-4">
-            <Link to="/privacy" className="hover:text-blue-600">Privacy Policy</Link>
-            <Link to="/terms" className="hover:text-blue-600">Terms of Service</Link>
-            <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-blue-600">GitHub</a>
+            <Link to="/privacy" className="hover:text-[#0F766E]">Privacy Policy</Link>
+            <Link to="/terms" className="hover:text-[#0F766E]">Terms of Service</Link>
+            <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-[#0F766E]">GitHub</a>
           </nav>
         </div>
       </footer>
@@ -62,13 +62,13 @@ const StandaloneLayout: React.FC<RootLayoutProps & { children: React.ReactNode }
       <div className="pt-24 min-h-[calc(100vh-10rem)]">
         {children}
       </div>
-      <footer className="border-t border-gray-200 mt-8">
-        <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-gray-500">
+      <footer className="border-t border-[#C8D4E0] mt-8">
+        <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-[#57534E]">
           <span>&copy; {new Date().getFullYear()} {appName} &middot; Anthony Kallhoff</span>
           <nav className="flex items-center space-x-4">
-            <Link to="/privacy" className="hover:text-blue-600">Privacy Policy</Link>
-            <Link to="/terms" className="hover:text-blue-600">Terms of Service</Link>
-            <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-blue-600">GitHub</a>
+            <Link to="/privacy" className="hover:text-[#0F766E]">Privacy Policy</Link>
+            <Link to="/terms" className="hover:text-[#0F766E]">Terms of Service</Link>
+            <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-[#0F766E]">GitHub</a>
           </nav>
         </div>
       </footer>

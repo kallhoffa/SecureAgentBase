@@ -25,7 +25,8 @@ describe('LandingPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('SecureAgentBase')).toBeInTheDocument();
-    expect(screen.getByText(/trust the pipeline, not the prompt/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Agents build/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/proves it/i)).toBeInTheDocument();
     expect(screen.getByText(/one-command bootstrap/i)).toBeInTheDocument();
     expect(screen.getByText(/web wizard/i)).toBeInTheDocument();
   });
@@ -40,7 +41,7 @@ describe('LandingPage', () => {
     expect(screen.getByText(/spec drafted/i)).toBeInTheDocument();
     expect(screen.getByText(/40 tests pass/i)).toBeInTheDocument();
     expect(screen.getByText(/0 findings/i)).toBeInTheDocument();
-    expect(screen.getByText(/your call to merge/i)).toBeInTheDocument();
+    expect(screen.getByText(/staging PR open, your call/i)).toBeInTheDocument();
   });
 
   it('navigates to infra-setup on wizard click', () => {

@@ -6,55 +6,63 @@ const LandingPage: React.FC = () => {
 
   return (
     <div className="graph-paper min-h-screen">
-      <div className="max-w-4xl mx-auto px-4 pt-12 pb-8 sm:pt-16">
-        {/* Hero: the workshop's welcome sign. Clean text on graph paper.
-            The grid IS the visual interest. No gradient, no glow. */}
-        <div className="text-center mb-10 sm:mb-12">
-          <h1 className="text-4xl sm:text-5xl font-bold text-[#1C1917] mb-4">
+      <div className="max-w-5xl mx-auto px-4 pt-16 pb-8 sm:pt-24">
+        {/* HERO: the makerspace welcome sign.
+            One big headline. One subheadline. One focal product visual.
+            No stacked paragraphs. No wall of text. ENERGY 2. */}
+
+        <div className="text-center mb-12 sm:mb-16">
+          {/* Brand: small, warm, above the fold */}
+          <p className="text-sm font-semibold text-[#0F766E] mb-4">
             SecureAgentBase
-          </h1>
-          <p className="text-lg sm:text-xl text-[#57534E] mb-6 max-w-2xl mx-auto leading-relaxed">
-            Ship from your phone. Trust the pipeline, not the prompt.
-          </p>
-          <p className="text-sm sm:text-base text-[#57534E] mb-8 sm:mb-10 max-w-2xl mx-auto leading-relaxed">
-            Provision your own GCP, Firebase, and GitHub Actions factory in one command.
-            Autonomous OpenCode agents write specs, run tests, and clear security scans
-            before asking you to merge.
           </p>
 
-          {/* Example dispatch: pinned to the workshop wall, not floating.
-              Slightly rotated, warm dark panel — a chalkboard, not a glass card. */}
-          <div className="max-w-xl mx-auto bg-[#1C1917] rounded-sm p-4 sm:p-5 text-left font-mono text-xs sm:text-sm shadow-sm border border-[#3D3A36] mb-6">
-            <p className="text-[#A8A29E] text-[10px] mb-2">
-              from your phone, in Discord
-            </p>
-            <p className="text-[#D4D4D4] mb-3 break-words leading-relaxed">
+          {/* The headline: big and confident. This is the welcome sign. */}
+          <h1 className="text-4xl sm:text-6xl font-bold text-[#1C1917] mb-4 leading-tight tracking-tight">
+            Ship from your phone.
+          </h1>
+
+          {/* Subheadline: one line, the accent carries the confidence */}
+          <p className="text-lg sm:text-xl text-[#57534E] mb-10">
+            Agents build. The pipeline <span className="text-[#0F766E] font-semibold">proves it</span>. You ship.
+          </p>
+
+          {/* THE PRODUCT IN ACTION: the focal point. Large, warm dark panel
+              sitting on the workbench. This is what makes someone stay. */}
+          <div className="max-w-2xl mx-auto bg-[#1C1917] rounded-sm p-5 sm:p-6 text-left font-mono text-xs sm:text-sm shadow-lg border-2 border-[#3D3A36] mb-4">
+            <div className="flex items-center gap-2 mb-3 text-[#A8A29E] text-[10px]">
+              <span className="w-2 h-2 rounded-full bg-[#6EE7B7]"></span>
+              <span>from your phone, in Discord</span>
+            </div>
+            <p className="text-[#E7E5E4] mb-4 break-words leading-relaxed">
               @agent Add Stripe webhook handling with idempotency keys, update the Firestore
               security rules for tenant isolation, and run the security scans before opening a
               staging PR.
             </p>
-            <div className="space-y-1 text-[#6EE7B7] leading-relaxed">
-              <p>OK: spec drafted, validated against conventions</p>
-              <p>OK: rules and webhook handler, 40 tests pass</p>
-              <p>OK: scan and suite clean, 0 findings</p>
-              <p>OK: staging PR open, your call to merge</p>
+            <div className="space-y-1.5 text-[#6EE7B7] leading-relaxed border-t border-[#3D3A36] pt-3">
+              <p><span className="text-[#A8A29E]">→</span> spec drafted, validated</p>
+              <p><span className="text-[#A8A29E]">→</span> rules and handler, 40 tests pass</p>
+              <p><span className="text-[#A8A29E]">→</span> scan clean, 0 findings</p>
+              <p><span className="text-[#A8A29E]">→</span> staging PR open, your call</p>
             </div>
           </div>
 
-          <p className="text-xs text-[#57534E]">
-            The agents do the work. The pipeline verifies it. You approve.
+          {/* The one-liner: what this IS, not a paragraph of explanation */}
+          <p className="text-xs text-[#57534E] mb-12 sm:mb-16">
+            Open source. Read the code before you trust it.
+            {' '}<a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="text-[#0F766E] hover:underline">GitHub</a>
           </p>
         </div>
 
-        {/* Setup paths: two stations on the workbench.
-            No colored borders, no colored icon boxes. Just labeled drawers. */}
-        <div className="grid md:grid-cols-2 gap-4 mb-10 sm:mb-12 max-w-3xl mx-auto">
-          <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 flex flex-col">
-            <p className="text-[#0F766E] text-xs font-semibold mb-2">Option A</p>
+        {/* SETUP PATHS: two stations on the workbench.
+            Now side-by-side, warm paper cards with visible grid borders. */}
+        <div className="grid md:grid-cols-2 gap-6 mb-12 max-w-3xl mx-auto">
+          <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 flex flex-col shadow-sm">
+            <p className="text-[#0F766E] text-xs font-semibold mb-3">From the terminal</p>
             <h3 className="font-semibold text-lg mb-2 text-[#1C1917]">One-Command Bootstrap</h3>
             <p className="text-[#57534E] text-sm mb-4 flex-1 leading-relaxed">
-              Provision your own GCP project, Firebase backend, and GitHub Actions
-              pipeline from the terminal. Credentials stay in your environment.
+              Your own GCP project, Firebase backend, and GitHub Actions pipeline.
+              Credentials stay in your environment.
             </p>
             <div className="bg-[#1C1917] rounded-sm p-3 mb-3">
               <code className="text-[#6EE7B7] text-xs font-mono">
@@ -63,23 +71,22 @@ const LandingPage: React.FC = () => {
               </code>
             </div>
             <p className="text-[#57534E] text-xs">
-              Flags: <code className="bg-[#F0EEE8] px-1 rounded">--project-id</code>,{' '}
+              <code className="bg-[#F0EEE8] px-1 rounded">--project-id</code>,{' '}
               <code className="bg-[#F0EEE8] px-1 rounded">--billing-account</code>,{' '}
-              <code className="bg-[#F0EEE8] px-1 rounded">--auto-sa</code>. Run{' '}
-              <code className="bg-[#F0EEE8] px-1 rounded">--help</code> for all.
+              <code className="bg-[#F0EEE8] px-1 rounded">--auto-sa</code>
             </p>
           </div>
 
-          <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 flex flex-col">
-            <p className="text-[#0F766E] text-xs font-semibold mb-2">Option B</p>
+          <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 flex flex-col shadow-sm">
+            <p className="text-[#0F766E] text-xs font-semibold mb-3">From the browser</p>
             <h3 className="font-semibold text-lg mb-2 text-[#1C1917]">Web Wizard</h3>
             <p className="text-[#57534E] text-sm mb-4 flex-1 leading-relaxed">
-              Prefer a browser? The same guided walkthrough connects your GCP project,
-              GitHub, Firebase, and Discord. Short-lived session tokens, no stored keys.
+              The same guided walkthrough connects GCP, GitHub, Firebase, and Discord.
+              Short-lived session tokens, no stored keys.
             </p>
             <button
               onClick={() => navigate('/infra-setup')}
-              className="bg-[#0F766E] hover:bg-[#0D5F59] text-white text-sm px-4 py-2 rounded-sm font-medium transition-colors self-start"
+              className="bg-[#0F766E] hover:bg-[#0D5F59] text-white text-sm px-5 py-2.5 rounded-sm font-medium transition-colors self-start"
             >
               Launch Setup Wizard
             </button>
@@ -89,21 +96,21 @@ const LandingPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Feature cards: labeled tool drawers.
-            Same warm-paper card style, varied content length, no colored icons. */}
-        <div className="grid md:grid-cols-3 gap-4 mb-10 sm:mb-12 max-w-4xl mx-auto">
+        {/* THE GUARANTEE: what makes this different. Three labeled drawers,
+            text-only, readable. The promise is in the content, not the styling. */}
+        <div className="grid md:grid-cols-3 gap-4 mb-12 max-w-4xl mx-auto">
           <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-5">
             <h3 className="font-semibold text-base mb-2 text-[#1C1917]">Command From Discord</h3>
             <p className="text-[#57534E] text-sm leading-relaxed">
-              Bootstrap once, then run your dev loop from your phone. Dispatch specs,
-              check test results, and approve staging merges in Discord.
+              Bootstrap once, then run your dev loop from your phone.
+              Dispatch specs, check results, approve merges.
             </p>
           </div>
           <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-5">
             <h3 className="font-semibold text-base mb-2 text-[#1C1917]">Proof Before Merge</h3>
             <p className="text-[#57534E] text-sm leading-relaxed">
-              Agents never push straight to main. Every PR passes spec-first skills,
-              validated Firestore writes, tested rules, typecheck, and security scans.
+              Agents never push straight to main. Every PR passes spec-first
+              skills, tested rules, typecheck, and security scans.
             </p>
           </div>
           <a
@@ -114,22 +121,21 @@ const LandingPage: React.FC = () => {
           >
             <h3 className="font-semibold text-base mb-2 text-[#1C1917]">Your Cloud, Your Keys</h3>
             <p className="text-[#57534E] text-sm leading-relaxed">
-              No proprietary sandboxes, no compute markups. One command provisions the
-              full stack in your own GCP account.
+              No proprietary sandboxes, no compute markups. The full stack
+              runs in your own GCP account.
             </p>
             <p className="text-[#0F766E] text-sm mt-3 font-medium">View the source</p>
           </a>
         </div>
 
-        {/* How It Works: the safety poster on the wall.
-            Plain, numbered, clear. No colored circles. */}
+        {/* HOW IT WORKS: the safety poster. Numbered, plain, clear. */}
         <div className="max-w-2xl mx-auto bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-6 sm:p-8">
           <h2 className="text-xl font-bold text-center mb-6 text-[#1C1917]">How It Works</h2>
           <div className="space-y-4">
             {[
-              ['Bootstrap the Pipeline', 'One command provisions your GCP VM, Firebase apps, and GitHub Actions gates in your own cloud account.'],
-              ['Message Your Agent', 'Send a task from your phone: "Add Stripe webhook handling and isolate tenant reads in Firestore."'],
-              ['Agents Build, the Pipeline Verifies', 'OpenCode agents draft a spec, implement it behind guardrails, and open a PR that must pass tests, typecheck, and scans.'],
+              ['Bootstrap the Pipeline', 'One command provisions your GCP VM, Firebase apps, and GitHub Actions gates in your own cloud.'],
+              ['Message Your Agent', 'Send a task from your phone: "Add Stripe webhooks and isolate tenant reads in Firestore."'],
+              ['Agents Build, the Pipeline Verifies', 'OpenCode agents draft a spec, implement behind guardrails, and open a PR that must pass tests, typecheck, and scans.'],
               ['Approve and Ship', 'Check the gates from Discord and merge to deploy staging. Tag a release for production.'],
             ].map(([title, body], i) => (
               <div key={i} className="flex items-start gap-4">
@@ -144,20 +150,6 @@ const LandingPage: React.FC = () => {
             ))}
           </div>
         </div>
-
-        {/* Footer note: the back wall of the workshop. */}
-        <p className="text-center text-xs text-[#57534E] mt-8">
-          Open source.{' '}
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#0F766E] hover:underline"
-          >
-            Read the code
-          </a>
-          {' '}before you trust it.
-        </p>
       </div>
     </div>
   );
