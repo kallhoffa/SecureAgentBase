@@ -5,6 +5,14 @@ changelog announcements, release notes, and anywhere else words represent the pr
 When a claim and this guide disagree with the code, **the code wins and this guide gets
 corrected**. See [../AGENTS.md](../AGENTS.md) for coding rules; this file is for words.
 
+## Visual direction
+
+`DESIGN.md` at the repo root is the authoritative visual direction (graph
+paper, makerspace identity, warm palette). The anti-slop skill
+(`.opencode/skills/anti-slop/SKILL.md`) filters AI slop from the code;
+this guide governs copy; `DESIGN.md` governs what the product looks like.
+When antislop's R-37 asks for direction, it reads `DESIGN.md`.
+
 ## Positioning statement
 
 **SecureAgentBase is the sovereign, guardrailed SDLC for autonomous coding agents.**
