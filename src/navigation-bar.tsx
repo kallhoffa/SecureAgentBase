@@ -1,4 +1,3 @@
-import { LogOut, User, CheckSquare } from 'lucide-react';
 import { useNavigate, NavigateFunction, Link } from 'react-router';
 import { useAuth } from './firestore-utils/auth-context';
 import { useNotification } from './firestore-utils/notification-context';
@@ -29,74 +28,80 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
   };
 
   return (
-    <nav className="bg-[#FAF9F6] border-b border-[#C8D4E0] fixed w-full top-8 z-50">
+    // The sign rail: a steel strip bolted to the top of the workshop wall.
+    // It holds the labels (nav links) and the sign-out clipboard (auth).
+    // The screws at each end say: permanent infrastructure, part of the building.
+    <nav className="bg-[#F0EEE8] border-b-2 border-[#C8D4E0] fixed w-full top-8 z-50 shadow-sm">
+      {/* Rail mounting screws: left and right edges */}
       <div className="max-w-6xl mx-auto px-4">
-        <div className="flex items-center justify-between h-16">
-          <Link to="/" className="flex items-center min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold text-[#1C1917] truncate">
+        <div className="relative flex items-center justify-between h-14">
+          <span className="screw" style={{ top: '50%', left: '0', transform: 'translateY(-50%)' }}></span>
+
+          <Link to="/" className="flex items-center min-w-0 ml-6">
+            <h1 className="text-lg sm:text-xl font-bold text-[#1C1917] truncate tracking-tight">
               {appName}
               {isAppMode && (
-                <span className="ml-2 hidden sm:inline text-xs font-medium text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">{import.meta.env.VITE_APP_VERSION || 'v0.1.0'}</span>
+                <span className="etch ml-2 hidden sm:inline text-[10px] font-mono font-normal">
+                  v{import.meta.env.VITE_APP_VERSION || '0.1.0'}
+                </span>
               )}
             </h1>
           </Link>
 
-          {/* No flex-wrap: wrapping inside the fixed h-16 bar pushed rows off-screen
-              on phones (Deploy at top:-12px, About under the env banner). Instead,
-              xs shows the essentials only; sm+ gets the full set. */}
-          <div className="flex items-center justify-end space-x-2 sm:space-x-4">
+          {/* Rail labels: the tool-bin tags hanging on the steel strip.
+              xs shows essentials only; sm+ gets the full set. */}
+          <div className="flex items-center justify-end space-x-3 sm:space-x-5 mr-6">
             {isAppMode ? (
-              <Link to="/infra-setup" className="text-[#57534E] hover:text-[#0F766E] text-sm font-medium">
+              <Link to="/infra-setup" className="text-sm font-medium text-[#57534E] hover:text-[#0F766E] border-b-2 border-transparent hover:border-[#0F766E] transition-colors pb-0.5">
                 Deploy
               </Link>
             ) : user && (
-              <Link to="/tasks" className="text-[#57534E] hover:text-[#0F766E] text-sm font-medium flex items-center gap-1">
-                <CheckSquare size={16} />
+              <Link to="/tasks" className="text-sm font-medium text-[#57534E] hover:text-[#0F766E] border-b-2 border-transparent hover:border-[#0F766E] transition-colors pb-0.5">
                 Tasks
               </Link>
             )}
             {isAdmin && (
-              <Link to="/admin" className="hidden sm:inline text-gray-600 hover:text-[#0F766E] text-sm font-medium flex items-center gap-1">
+              <Link to="/admin" className="hidden sm:inline text-sm font-medium text-[#57534E] hover:text-[#0F766E] border-b-2 border-transparent hover:border-[#0F766E] transition-colors pb-0.5">
                 Admin
               </Link>
             )}
-            <Link to="/about" className="hidden sm:inline text-[#57534E] hover:text-[#0F766E] text-sm font-medium">
+            <Link to="/about" className="hidden sm:inline text-sm font-medium text-[#57534E] hover:text-[#0F766E] border-b-2 border-transparent hover:border-[#0F766E] transition-colors pb-0.5">
               About
             </Link>
             {user ? (
               <>
                 <button
                   onClick={() => navigate('/profile')}
-                  className="hidden sm:flex items-center space-x-1 text-[#57534E] hover:text-[#0F766E] text-sm font-medium"
+                  className="hidden sm:inline text-sm font-medium text-[#57534E] hover:text-[#0F766E] border-b-2 border-transparent hover:border-[#0F766E] transition-colors pb-0.5"
                 >
-                  <User size={16} />
-                  <span>Profile</span>
+                  Profile
                 </button>
                 <button
                   onClick={handleLogout}
-                  className="flex items-center space-x-1 text-[#57534E] hover:text-[#0F766E] text-sm font-medium"
+                  className="text-sm font-medium text-[#57534E] hover:text-[#0F766E] border-b-2 border-transparent hover:border-[#0F766E] transition-colors pb-0.5"
                 >
-                  <LogOut size={16} />
-                  <span>Logout</span>
+                  Logout
                 </button>
               </>
             ) : (
               <>
                 <button
                   onClick={() => navigate(`/login?returnUrl=${encodeURIComponent(window.location.pathname)}`)}
-                  className="bg-blue-600 text-white px-3 py-1.5 sm:px-4 sm:py-2 rounded-full text-sm font-medium hover:bg-blue-700"
+                  className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-3 py-1.5 sm:px-4 sm:py-1.5 rounded-sm text-sm font-medium transition-colors"
                 >
                   Sign In
                 </button>
                 <button
                   onClick={() => navigate(`/signup?returnUrl=${encodeURIComponent(window.location.pathname)}`)}
-                  className="hidden sm:inline-block bg-blue-600 text-white px-4 py-2 rounded-full text-sm font-medium hover:bg-blue-700"
+                  className="hidden sm:inline-block border border-[#0F766E] text-[#0F766E] hover:bg-[#0F766E] hover:text-white px-4 py-1.5 rounded-sm text-sm font-medium transition-colors"
                 >
                   Sign Up
                 </button>
               </>
             )}
           </div>
+
+          <span className="screw" style={{ top: '50%', right: '0', transform: 'translateY(-50%)' }}></span>
         </div>
       </div>
     </nav>

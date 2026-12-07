@@ -105,13 +105,15 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    // The instruction plaque has screws
+    // The instruction plaque AND the CLI block both have screws (rule 1:
+    // all code blocks get corner screws)
     const screws = container.querySelectorAll('.screw');
-    expect(screws.length).toBeGreaterThanOrEqual(4);
+    expect(screws.length).toBeGreaterThanOrEqual(8);
 
-    // The CLI code block hangs from chains
-    const chains = container.querySelectorAll('.chain-link');
-    expect(chains.length).toBeGreaterThanOrEqual(2);
+    // The hero lobby board hangs from hero chains (rule 2) — chains are
+    // hero-only now, so .chain-link is gone; .hero-chain-link is present
+    const heroChains = container.querySelectorAll('.hero-chain-link');
+    expect(heroChains.length).toBeGreaterThanOrEqual(4);
 
     // Pinned cards have pushpins
     const pins = container.querySelectorAll('.pushpin');

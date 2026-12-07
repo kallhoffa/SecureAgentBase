@@ -119,3 +119,34 @@ code {
   letter-spacing: 0.04em;
   user-select: none;
 }
+
+/* === Hero: the frosted-glass lobby board === */
+.lobby-board {
+  position: relative;
+  background: rgba(250, 249, 246, 0.82);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(200, 212, 224, 0.8);
+  border-radius: 4px;
+}
+
+/* Chain attachment for the hero board: two chains rising to unseen
+   mounting above the screen. Rendered as tall thin elements above
+   the board's top edge. */
+.hero-chain {
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  margin-bottom: -2px;
+  position: relative;
+  z-index: 1;
+}
+.hero-chain-link {
+  width: 9px;
+  height: 22px;
+  border: 2.5px solid #78716C;
+  border-radius: 50%;
+  margin-right: -5px;
+  background: transparent;
+  box-shadow: inset 0 1px 1px rgba(0,0,0,0.08);
+}
