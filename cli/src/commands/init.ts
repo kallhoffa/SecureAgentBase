@@ -309,9 +309,16 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
   // this, the VM's boot fetch 403s. On a FRESH project the secrets don't
   // exist yet — the existence preflight skips cleanly and the binding
   // happens later when smWriteSecret creates the secret.
+  // Only re-bind on RERUNS (secrets already written). On a first init the
+  // secrets don't exist yet — binding happens later when smWriteSecret
+  // creates each secret with buildSmMembers' runtime SA in the member list.
+  const isRerun = !!(config.smSecrets?.githubPat || config.smSecrets?.discordBotToken);
+  if (!isRerun) {
+    info('  First init: secret bindings deferred to write time');
+  }
   for (const secretId of ['github-pat', 'discord-bot-token']) {
+    if (!isRerun) continue;
     // Existence preflight: on a fresh project the secrets don't exist yet.
-    // A boolean flag (not try/catch nesting) so the skip is unambiguous.
     let secretExists = false;
     try {
       await gcpFetch(auth, `https://secretmanager.googleapis.com/v1/projects/${projectId}/secrets/${encodeURIComponent(secretId)}`);
