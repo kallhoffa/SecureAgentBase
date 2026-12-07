@@ -12,6 +12,7 @@ for and when to reach for it instead of something else.
 | Know what the pieces are called | [../CONTEXT.md](../CONTEXT.md) — domain glossary |
 | Understand the engineering approach | [../LIFECYCLE.md](../LIFECYCLE.md) — philosophy, CI/CD, rollback, feature flags |
 | Know the coding rules | [../AGENTS.md](../AGENTS.md) — conventions, guardrails, security rules |
+| Write or review frontend code | `.opencode/skills/anti-slop/SKILL.md` — the nine-point slop checklist for components, hooks, and pages |
 | Write or review public copy | [branding.md](./branding.md) — positioning, claim-to-evidence rules, banned phrases |
 | Submit the OAuth verification (issue #19) | [oauth-verification-submission.md](./oauth-verification-submission.md) — form answers, scope justifications, demo video script |
 
