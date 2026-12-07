@@ -7,6 +7,7 @@ import {
   createProject,
   getProject,
   enableApi,
+  enableApiVerified,
   createServiceAccount,
   grantRole,
   revokeRole,
@@ -534,7 +535,7 @@ async function stepGitHub(auth: AuthClient, config: any, args: InitArgs): Promis
   }
 
   // Activate SM API (idempotent) before writing.
-  await enableApi(auth, projectId, 'secretmanager.googleapis.com');
+  await enableApiVerified(auth, projectId, 'secretmanager.googleapis.com');
 
   const members = await buildSmMembers(auth, config);
   if (members.length === 0) {
@@ -650,7 +651,7 @@ async function stepDiscord(auth: AuthClient, config: any, args: InitArgs): Promi
   }
 
   // Write to the same SM store the web wizard uses; config keeps only the ref.
-  await enableApi(auth, projectId, 'secretmanager.googleapis.com');
+  await enableApiVerified(auth, projectId, 'secretmanager.googleapis.com');
   const members = await buildSmMembers(auth, config);
   if (members.length === 0) {
     throw new CLIError('Cannot store Discord bot token: no service account or operator identity found.');

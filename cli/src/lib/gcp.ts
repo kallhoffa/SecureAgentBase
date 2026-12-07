@@ -72,6 +72,27 @@ export async function enableApi(
   }
 }
 
+/**
+ * Enable an API and VERIFY it's actually reachable — the Service Usage
+ * enable call is fire-and-forget and the API endpoint can 404 for seconds
+ * after (the v1.5.18-v1.5.21 gate failures: smWriteSecret hit a disabled
+ * Secret Manager endpoint immediately after enableApi returned 200).
+ */
+export async function enableApiVerified(
+  auth: AuthClient,
+  projectId: string,
+  apiName: string,
+  log?: (msg: string) => void
+): Promise<void> {
+  await enableApi(auth, projectId, apiName);
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if (await checkApiEnabled(auth, projectId, apiName)) return;
+    log?.(`Waiting for ${apiName} to propagate (attempt ${attempt + 1}/15)...`);
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  throw new Error(`${apiName} did not become ENABLED within 30s — re-run init.`);
+}
+
 export async function checkApiEnabled(
   auth: AuthClient,
   projectId: string,
