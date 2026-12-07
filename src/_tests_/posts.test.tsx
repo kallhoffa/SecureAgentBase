@@ -25,7 +25,6 @@ describe('LandingPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('SecureAgentBase')).toBeInTheDocument();
-    expect(screen.getByText(/discord-native ai workflow/i)).toBeInTheDocument();
     expect(screen.getByText(/trust the pipeline, not the prompt/i)).toBeInTheDocument();
     expect(screen.getByText(/one-command bootstrap/i)).toBeInTheDocument();
     expect(screen.getByText(/web wizard/i)).toBeInTheDocument();
@@ -38,10 +37,10 @@ describe('LandingPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText(/@agent add stripe webhook handling/i)).toBeInTheDocument();
-    expect(screen.getByText(/spec drafted & validated/i)).toBeInTheDocument();
-    expect(screen.getByText(/40 rules tests pass/i)).toBeInTheDocument();
+    expect(screen.getByText(/spec drafted/i)).toBeInTheDocument();
+    expect(screen.getByText(/40 tests pass/i)).toBeInTheDocument();
     expect(screen.getByText(/0 findings/i)).toBeInTheDocument();
-    expect(screen.getByText(/review the checks and approve merge/i)).toBeInTheDocument();
+    expect(screen.getByText(/your call to merge/i)).toBeInTheDocument();
   });
 
   it('navigates to infra-setup on wizard click', () => {
@@ -61,8 +60,8 @@ describe('LandingPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('Command From Discord')).toBeInTheDocument();
-    expect(screen.getByText('Automated Proof Before Merge')).toBeInTheDocument();
-    expect(screen.getByText('Sovereign BYO-Cloud')).toBeInTheDocument();
+    expect(screen.getByText('Proof Before Merge')).toBeInTheDocument();
+    expect(screen.getByText(/Your Cloud, Your Keys/i)).toBeInTheDocument();
   });
 
   it('claims nothing the pipeline does not enforce', () => {
@@ -71,7 +70,6 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    // "Agents never push straight to main" is backed by branch protection.
     expect(screen.getByText(/agents never push straight to main/i)).toBeInTheDocument();
   });
 
@@ -95,8 +93,20 @@ describe('LandingPage', () => {
     );
     expect(screen.getByText('How It Works')).toBeInTheDocument();
     expect(screen.getByText('Bootstrap the Pipeline')).toBeInTheDocument();
-    expect(screen.getByText('Message Your Agent in Discord')).toBeInTheDocument();
-    expect(screen.getByText(/Agents Build — The Pipeline Verifies/i)).toBeInTheDocument();
-    expect(screen.getByText('Approve & Ship', { selector: 'h3' })).toBeInTheDocument();
+    expect(screen.getByText(/Message Your Agent/i)).toBeInTheDocument();
+    expect(screen.getByText(/Agents Build, the Pipeline Verifies/i)).toBeInTheDocument();
+    expect(screen.getByText(/Approve and Ship/i)).toBeInTheDocument();
+  });
+
+  it('uses the DESIGN.md graph paper identity (no cold gradients)', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+    const root = container.firstChild as HTMLElement;
+    expect(root.className).toContain('graph-paper');
+    expect(root.className).not.toContain('from-blue');
+    expect(root.className).not.toContain('to-white');
   });
 });

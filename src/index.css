@@ -13,3 +13,22 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+/* DESIGN.md: graph paper — the product's visual identity.
+   R-31 reason: the product IS the grid you build on. This is not
+   decoration; it is the background of the makerspace. */
+.graph-paper {
+  background-color: #FAF9F6;
+  background-image:
+    linear-gradient(to right, rgba(200, 212, 224, 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(200, 212, 224, 0.35) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.graph-paper-dark {
+  background-color: #F0EEE8;
+  background-image:
+    linear-gradient(to right, rgba(200, 212, 224, 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(200, 212, 224, 0.28) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
