@@ -32,3 +32,90 @@ code {
     linear-gradient(to bottom, rgba(180, 195, 210, 0.45) 1px, transparent 1px);
   background-size: 24px 24px;
 }
+
+/* === Makerspace mounting hardware == */
+
+/* Corner screws: small circles with a slot line, Phillips-head style.
+   Placed with absolute positioning inside a relative container. */
+.screw {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #D6D3D1 0%, #A8A29E 40%, #78716C 60%, #D6D3D1 100%);
+  border: 1px solid #78716C;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.15), 0 1px 2px rgba(28,25,23,0.1);
+}
+.screw::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 1.5px;
+  background: #57534E;
+  transform: translate(-50%, -50%) rotate(38deg);
+  border-radius: 1px;
+}
+.screw-tl { top: 8px; left: 8px; }
+.screw-tr { top: 8px; right: 8px; }
+.screw-bl { bottom: 8px; left: 8px; }
+.screw-br { bottom: 8px; right: 8px; }
+
+/* Chain links: overlapping ovals for hanging elements.
+   Placed inline at the top of a chained container. */
+.chain {
+  display: flex;
+  justify-content: center;
+  gap: -2px;
+  margin-bottom: -6px;
+  position: relative;
+  z-index: 1;
+}
+.chain-link {
+  width: 10px;
+  height: 16px;
+  border: 2px solid #78716C;
+  border-radius: 50%;
+  margin-right: -4px;
+  background: transparent;
+}
+
+/* Pushpin: a small round-head pin at the top of a card.
+   Placed with absolute positioning at the top center. */
+.pushpin {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #0F766E, #0D5F59);
+  border: 1px solid #0A5049;
+  box-shadow: 0 2px 3px rgba(28,25,23,0.2);
+  z-index: 1;
+}
+
+/* Etched-glass lettering: semi-transparent text where the grid texture
+   shows through — like sandblasted lobby lettering. For stylistic labels
+   only (section markers, origin tags), never body text or code. */
+.etch {
+  color: rgba(87, 83, 78, 0.45);
+  text-shadow: 0 1px 0 rgba(250, 249, 246, 0.6);
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+.etch-teal {
+  color: rgba(15, 118, 110, 0.35);
+  text-shadow: 0 1px 0 rgba(250, 249, 246, 0.7);
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+/* On dark surfaces, the etch is lighter — like engraving on metal */
+.etch-dark {
+  color: rgba(214, 211, 209, 0.3);
+  text-shadow: 0 1px 0 rgba(28, 25, 23, 0.5);
+  letter-spacing: 0.04em;
+  user-select: none;
+}

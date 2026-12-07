@@ -38,9 +38,9 @@ describe('LandingPage', () => {
       </MemoryRouter>
     );
     expect(screen.getByText(/@agent add stripe webhook handling/i)).toBeInTheDocument();
-    expect(screen.getByText(/spec drafted/i)).toBeInTheDocument();
+    expect(screen.getByText(/spec drafted, validated/i)).toBeInTheDocument();
     expect(screen.getByText(/40 tests pass/i)).toBeInTheDocument();
-    expect(screen.getByText(/0 findings/i)).toBeInTheDocument();
+    expect(screen.getByText(/scan clean, 0 findings/i)).toBeInTheDocument();
     expect(screen.getByText(/staging PR open, your call/i)).toBeInTheDocument();
   });
 
@@ -97,6 +97,29 @@ describe('LandingPage', () => {
     expect(screen.getByText(/Message Your Agent/i)).toBeInTheDocument();
     expect(screen.getByText(/Agents Build, the Pipeline Verifies/i)).toBeInTheDocument();
     expect(screen.getByText(/Approve and Ship/i)).toBeInTheDocument();
+  });
+
+  it('mounts elements to the workbench with visible hardware', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+    // The instruction plaque has screws
+    const screws = container.querySelectorAll('.screw');
+    expect(screws.length).toBeGreaterThanOrEqual(4);
+
+    // The CLI code block hangs from chains
+    const chains = container.querySelectorAll('.chain-link');
+    expect(chains.length).toBeGreaterThanOrEqual(2);
+
+    // Pinned cards have pushpins
+    const pins = container.querySelectorAll('.pushpin');
+    expect(pins.length).toBeGreaterThanOrEqual(2);
+
+    // Etched-glass labels are present
+    const etch = container.querySelectorAll('[class*="etch"]');
+    expect(etch.length).toBeGreaterThanOrEqual(3);
   });
 
   it('uses the DESIGN.md graph paper identity (no cold gradients)', () => {
