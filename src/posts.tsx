@@ -12,15 +12,7 @@ const LandingPage: React.FC = () => {
         <div className="max-w-3xl mx-auto mb-14 sm:mb-16">
           {/* Chains to unseen mounting above the screen */}
           <div className="hero-chain">
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
-            <span className="hero-chain-link"></span>
+            <span className="hero-chain-svg" role="img" aria-label="Steel suspension chain"></span>
           </div>
 
           {/* Frosted-glass lobby board */}
