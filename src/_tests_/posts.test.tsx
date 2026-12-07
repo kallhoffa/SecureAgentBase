@@ -37,11 +37,10 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText(/@agent add stripe webhook handling/i)).toBeInTheDocument();
-    expect(screen.getByText(/spec drafted, validated/i)).toBeInTheDocument();
-    expect(screen.getByText(/40 tests pass/i)).toBeInTheDocument();
-    expect(screen.getByText(/scan clean, 0 findings/i)).toBeInTheDocument();
-    expect(screen.getByText(/staging PR open, your call/i)).toBeInTheDocument();
+    expect(screen.getByText(/hey can you add stripe webhooks/i)).toBeInTheDocument();
+    expect(screen.getByText(/40 tests pass, scan clean/i)).toBeInTheDocument();
+    expect(screen.getByText(/staging PR open, ready to merge/i)).toBeInTheDocument();
+    expect(screen.getByText(/yep go for it/i)).toBeInTheDocument();
   });
 
   it('navigates to infra-setup on wizard click', () => {
