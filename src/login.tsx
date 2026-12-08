@@ -48,8 +48,8 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white rounded-lg shadow-md p-8">
+    <div className="min-h-screen graph-paper flex items-center justify-center p-4">
+      <div className="max-w-md w-full bg-[#FAF9F6] rounded-sm shadow-sm p-8">
         <h1 className="text-2xl font-bold text-center mb-6">Sign In</h1>
         
         {error && (
@@ -60,7 +60,7 @@ const Login: React.FC = () => {
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="email" className="block text-sm font-medium text-[#57534E] mb-1">
               Email
             </label>
             <input
@@ -69,13 +69,13 @@ const Login: React.FC = () => {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+              className="w-full px-4 py-2 border border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
               placeholder="you@example.com"
             />
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="password" className="block text-sm font-medium text-[#57534E] mb-1">
               Password
             </label>
             <input
@@ -84,7 +84,7 @@ const Login: React.FC = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+              className="w-full px-4 py-2 border border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
               placeholder="••••••••"
             />
           </div>
@@ -92,7 +92,7 @@ const Login: React.FC = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 text-white py-2 px-4 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full bg-[#0F766E] text-white py-2 px-4 rounded-sm font-medium hover:bg-[#0D5F59] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
@@ -102,7 +102,7 @@ const Login: React.FC = () => {
           <button
             onClick={handleGoogleLogin}
             disabled={loading}
-            className="w-full bg-white border border-gray-300 text-gray-700 py-2 px-4 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className="w-full bg-[#FAF9F6] border border-[#C8D4E0] text-[#57534E] py-2 px-4 rounded-sm font-medium hover:graph-paper disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             <svg className="w-5 h-5" viewBox="0 0 24 24">
               <path
@@ -126,16 +126,16 @@ const Login: React.FC = () => {
           </button>
         </div>
 
-        <p className="mt-6 text-center text-sm text-gray-600">
+        <p className="mt-6 text-center text-sm text-[#57534E]">
           By continuing, you agree to the{' '}
-          <a className="text-blue-600 hover:text-blue-700 font-medium" href={LEGAL_URLS.privacyPolicy}>Privacy Policy</a>{' '}
+          <a className="text-[#0F766E] hover:text-[#0D5F59] font-medium" href={LEGAL_URLS.privacyPolicy}>Privacy Policy</a>{' '}
           and{' '}
-          <a className="text-blue-600 hover:text-blue-700 font-medium" href={LEGAL_URLS.termsOfService}>Terms of Service</a>.
+          <a className="text-[#0F766E] hover:text-[#0D5F59] font-medium" href={LEGAL_URLS.termsOfService}>Terms of Service</a>.
         </p>
 
-        <p className="mt-4 text-center text-sm text-gray-600">
+        <p className="mt-4 text-center text-sm text-[#57534E]">
           Don&apos;t have an account?{' '}
-          <Link to="/signup" className="text-blue-600 hover:text-blue-700 font-medium">
+          <Link to="/signup" className="text-[#0F766E] hover:text-[#0D5F59] font-medium">
             Sign up
           </Link>
         </p>

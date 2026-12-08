@@ -38,7 +38,7 @@ const Profile: React.FC<ProfileProps> = ({ db }) => {
     return (
       <div className="max-w-2xl mx-auto p-6">
         <div className="flex items-center justify-center py-20">
-          <Loader2 className="animate-spin text-blue-600" size={48} />
+          <Loader2 className="animate-spin text-[#0F766E]" size={48} />
         </div>
       </div>
     );
@@ -73,16 +73,16 @@ const Profile: React.FC<ProfileProps> = ({ db }) => {
     <div className="max-w-2xl mx-auto p-6">
       <h1 className="text-2xl font-bold mb-6">Profile</h1>
       
-      <div className="bg-white rounded-lg shadow p-6 mb-6">
+      <div className="bg-[#FAF9F6] rounded-sm shadow p-6 mb-6">
         <h2 className="text-lg font-semibold mb-4">Account</h2>
-        <p className="text-gray-600 mb-2">
+        <p className="text-[#57534E] mb-2">
           <span className="font-medium">Email:</span> {user?.email}
         </p>
       </div>
 
-      <div className="bg-white rounded-lg shadow p-6">
+      <div className="bg-[#FAF9F6] rounded-sm shadow p-6">
         <h2 className="text-lg font-semibold mb-4">Beta Program</h2>
-        <p className="text-gray-600 mb-4">
+        <p className="text-[#57534E] mb-4">
           Join the beta program to get early access to new features.
         </p>
         
@@ -96,7 +96,7 @@ const Profile: React.FC<ProfileProps> = ({ db }) => {
             className={`px-4 py-2 rounded-full font-medium transition-colors ${
               betaEnabled
                 ? 'bg-green-600 text-white hover:bg-green-700'
-                : 'bg-blue-600 text-white hover:bg-blue-700'
+                : 'bg-[#0F766E] text-white hover:bg-[#0D5F59]'
             } disabled:opacity-50`}
           >
             {saving ? 'Saving...' : betaEnabled ? 'Enabled' : 'Enable'}
@@ -105,17 +105,17 @@ const Profile: React.FC<ProfileProps> = ({ db }) => {
       </div>
 
 
-      <div className="bg-white rounded-lg shadow p-6">
+      <div className="bg-[#FAF9F6] rounded-sm shadow p-6">
         <div className="flex items-center gap-3 mb-4">
-          <Shield className="text-blue-600" size={24} />
+          <Shield className="text-[#0F766E]" size={24} />
           <h2 className="text-lg font-semibold">Infrastructure</h2>
         </div>
-        <p className="text-gray-600 mb-4">
+        <p className="text-[#57534E] mb-4">
           Connect your GCP project and GitHub to enable autonomous deployments.
         </p>
         <button
           onClick={() => navigate('/infra-setup')}
-          className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 flex items-center gap-2"
+          className="bg-[#0F766E] text-white px-4 py-2 rounded-sm font-medium hover:bg-[#0D5F59] flex items-center gap-2"
         >
           <ExternalLink size={18} />
           Configure Infrastructure
