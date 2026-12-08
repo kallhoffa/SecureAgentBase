@@ -40,7 +40,7 @@ const RootLayout: React.FC<RootLayoutProps> = ({ db }) => {
       </div>
       <footer className="border-t border-[#C8D4E0] mt-8">
         <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-[#57534E]">
-          <span>&copy; {new Date().getFullYear()} {appName} &middot; Anthony Kallhoff</span>
+          <span>{appName} &middot; Anthony Kallhoff</span>
           <nav className="flex items-center space-x-4">
             <Link to="/privacy" className="hover:text-[#0F766E]">Privacy Policy</Link>
             <Link to="/terms" className="hover:text-[#0F766E]">Terms of Service</Link>
@@ -64,7 +64,7 @@ const StandaloneLayout: React.FC<RootLayoutProps & { children: React.ReactNode }
       </div>
       <footer className="border-t border-[#C8D4E0] mt-8">
         <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-[#57534E]">
-          <span>&copy; {new Date().getFullYear()} {appName} &middot; Anthony Kallhoff</span>
+          <span>{appName} &middot; Anthony Kallhoff</span>
           <nav className="flex items-center space-x-4">
             <Link to="/privacy" className="hover:text-[#0F766E]">Privacy Policy</Link>
             <Link to="/terms" className="hover:text-[#0F766E]">Terms of Service</Link>
