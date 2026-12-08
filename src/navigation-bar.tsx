@@ -32,7 +32,7 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
     // The sign rail: a steel strip bolted to the top of the workshop wall.
     // It holds the labels (nav links) and the sign-out clipboard (auth).
     // The screws at each end say: permanent infrastructure, part of the building.
-    <nav className="rail-texture border-b-2 border-[#C8D4E0] fixed w-full top-8 z-50 shadow-sm">
+    <nav className="rail-texture border-b-2 border-[#C8D4E0] fixed w-full top-0 z-50 shadow-sm">
       {/* Rail mounting screws: left and right edges */}
       <div className="max-w-6xl mx-auto px-4">
         <div className="relative flex items-center justify-between h-14">

@@ -35,7 +35,7 @@ const RootLayout: React.FC<RootLayoutProps> = ({ db }) => {
     <>
       <EnvironmentBanner />
       <NavigationBar db={db} />
-      <div className="pt-24 min-h-[calc(100vh-10rem)]">
+      <div className="pt-16 min-h-[calc(100vh-10rem)]">
         <Outlet />
       </div>
       <footer className="border-t border-[#C8D4E0] mt-8">
@@ -59,7 +59,7 @@ const StandaloneLayout: React.FC<RootLayoutProps & { children: React.ReactNode }
     <>
       <EnvironmentBanner />
       <NavigationBar db={db} />
-      <div className="pt-24 min-h-[calc(100vh-10rem)]">
+      <div className="pt-16 min-h-[calc(100vh-10rem)]">
         {children}
       </div>
       <footer className="border-t border-[#C8D4E0] mt-8">
