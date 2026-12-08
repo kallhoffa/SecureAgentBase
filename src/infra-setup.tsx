@@ -3477,7 +3477,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-2xl font-bold text-[#1C1917]">Infrastructure Setup</h1>
-          <p className="text-gray-600">Configure GCP, GitHub, and Discord for autonomous deployments</p>
+          <p className="text-[#57534E]">Configure GCP, GitHub, and Discord for autonomous deployments</p>
           <button
             onClick={() => window.open('/preview', '_blank')}
             className="inline-flex items-center gap-1.5 text-sm text-[#0F766E] hover:text-[#0D5F59] mt-1"
@@ -3496,31 +3496,31 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         </div>
       </div>
 
-      <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-lg p-4 mb-6">
+      <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-4 mb-6">
         <div className="mb-0">
-          <label className="block text-sm font-medium text-gray-700 mb-1">Project Name:</label>
+          <label className="block text-sm font-medium text-[#57534E] mb-1">Project Name:</label>
           <input
             type="text"
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
             placeholder="Enter project name (e.g., my-app-staging)"
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-400"
+            className="w-full px-3 py-2 border border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
           />
         </div>
       </div>
 
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6 flex items-center gap-2">
+        <div className="bg-red-50 border border-red-200 rounded-sm p-4 mb-6 flex items-center gap-2">
           <AlertTriangle className="text-red-500" size={20} />
           <span className="text-red-700">{error}</span>
         </div>
       )}
 
       {checkingCompletion && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6 flex items-center gap-2">
-          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-          <span className="text-blue-700">Checking completion status...</span>
+        <div className="bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm p-4 mb-6 flex items-center gap-2">
+          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-[#0F766E]"></div>
+          <span className="text-[#0D5F59]">Checking completion status...</span>
         </div>
       )}
 
@@ -3528,13 +3528,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
         {/* Step 1: Discord Bot */}
         <div className="space-y-2">
-          <StepHeader stepNumber={1} title="Step 1: Discord Bot" icon={<Bot className="text-blue-600" size={24} />} isComplete={isStepCompleted(1)} isActive={isStepActive(1)} isLocked={isStepLocked(1)} info="Configure your Discord bot token and server. The VM will use this to interact with Discord." onEdit={() => editStep(1)} expandedSteps={expandedSteps} toggleStep={toggleStep} />
+          <StepHeader stepNumber={1} title="Step 1: Discord Bot" icon={<Bot className="text-[#0F766E]" size={24} />} isComplete={isStepCompleted(1)} isActive={isStepActive(1)} isLocked={isStepLocked(1)} info="Configure your Discord bot token and server. The VM will use this to interact with Discord." onEdit={() => editStep(1)} expandedSteps={expandedSteps} toggleStep={toggleStep} />
         
           {expandedSteps.includes(1) && (
             <div className="bg-[#FAF9F6] rounded-sm shadow-sm p-6 border border-[#C8D4E0] -mt-2">
-                     <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-                       <p className="text-blue-800 font-medium mb-2">Create a Discord bot:</p>
-                        <ol className="list-decimal list-inside space-y-2 text-blue-700 text-sm">
+                     <div className="bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm p-4 mb-4">
+                       <p className="text-[#0F766E] font-medium mb-2">Create a Discord bot:</p>
+                        <ol className="list-decimal list-inside space-y-2 text-[#0D5F59] text-sm">
                           <li>Go to <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer" className="underline font-medium">Discord Developer Portal</a></li>
                           <li>Click "New Application" → give it a name (e.g., "Kimaki") — a bot is created automatically</li>
                           <li>Go to <strong>"Installation"</strong> → set <strong>"Install Link" to "None"</strong> (we generate our own invite link below)</li>
@@ -3547,7 +3547,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                      </div>
 
                       <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Discord Bot Token:</label>
+                        <label className="block text-sm font-medium text-[#57534E] mb-2">Discord Bot Token:</label>
                          <input
                            type="password"
                            value={discordBotTokenInput}
@@ -3561,16 +3561,16 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                              }
                            }}
                            placeholder="MTE4MzEyODU2MTc0ODQxMDA5OH.GxXxXx.xxxxxxxx"
-                           className="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-400"
+                           className="w-full px-4 py-2 border-2 border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
                          />
-                        <p className="text-gray-500 text-xs mt-1">
+                        <p className="text-[#57534E] text-xs mt-1">
                           Your bot token from Discord Developer Portal → Bot → Reset Token
                         </p>
                       </div>
 
                       {discordBotTokenInput.trim() && !discordInviteUrl && (
                         <div className="mb-4">
-                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                          <label className="block text-sm font-medium text-[#57534E] mb-2">
                             Discord Client ID {discordClientId ? '(auto-detected)' : ''}
                           </label>
                           <input
@@ -3578,11 +3578,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                             value={discordClientId}
                             onChange={(e) => setDiscordClientId(e.target.value)}
                             placeholder={discordClientId ? '' : "Could not auto-detect — paste Client ID from OAuth2 → General"}
-                            className="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-400"
+                            className="w-full px-4 py-2 border-2 border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
                             readOnly={!!discordClientId}
                           />
                           {!discordClientId && (
-                            <p className="text-gray-500 text-xs mt-1">
+                            <p className="text-[#57534E] text-xs mt-1">
                               Enter your Discord Application Client ID manually (found in OAuth2 → General).
                             </p>
                           )}
@@ -3590,13 +3590,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       )}
 
                       {discordInviteUrl && (
-                      <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
+                      <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-sm">
                         <p className="text-green-800 text-sm mb-2 font-medium">Invite link ready!</p>
                         <a
                           href={discordInviteUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-blue-600 underline text-sm break-all"
+                          className="text-[#0F766E] underline text-sm break-all"
                         >
                           {discordInviteUrl}
                         </a>
@@ -3607,7 +3607,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     )}
 
                      {error && (
-                      <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                      <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-sm text-red-700 text-sm">
                         {error}
                       </div>
                     )}
@@ -3616,7 +3616,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         <button
                           onClick={handleCreateDiscordBot}
                           disabled={discordDetecting}
-                          className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg flex items-center gap-2"
+                          className="bg-[#0F766E] hover:bg-[#0D5F59] disabled:bg-[#A8A29E] text-white px-4 py-2 rounded-sm flex items-center gap-2"
                         >
                           {discordDetecting ? (
                             <>
@@ -3631,7 +3631,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       {discordInviteUrl && (
                         <button
                           onClick={handleBotAdded}
-                          className="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-lg font-medium text-sm"
+                          className="bg-[#059669] hover:bg-[#047857] text-white px-5 py-2 rounded-sm font-medium text-sm"
                         >
                           Bot Added — Continue
                         </button>
@@ -3643,49 +3643,49 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
         {/* Step 2: GitHub */}
         <div className="space-y-2">
-          <StepHeader stepNumber={2} title="Step 2: GitHub" icon={<svg className="w-6 h-6 text-blue-600" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>} isComplete={isStepCompleted(2)} isActive={isStepActive(2)} isLocked={isStepLocked(2)} info="Create a GitHub Personal Access Token for the VM to authenticate with GitHub." onEdit={() => editStep(2)} expandedSteps={expandedSteps} toggleStep={toggleStep} />
+          <StepHeader stepNumber={2} title="Step 2: GitHub" icon={<svg className="w-6 h-6 text-[#0F766E]" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>} isComplete={isStepCompleted(2)} isActive={isStepActive(2)} isLocked={isStepLocked(2)} info="Create a GitHub Personal Access Token for the VM to authenticate with GitHub." onEdit={() => editStep(2)} expandedSteps={expandedSteps} toggleStep={toggleStep} />
         
           {expandedSteps.includes(2) && !isStepLocked(2) && (
             <div className="bg-[#FAF9F6] rounded-sm shadow-sm p-6 border border-[#C8D4E0] -mt-2">
               {(isStepCompleted(2) && !expandedSteps.includes(2)) ? (
-                <div className="flex items-center gap-2 text-green-600 bg-green-50 p-4 rounded-lg">
+                <div className="flex items-center gap-2 text-green-600 bg-green-50 p-4 rounded-sm">
                   <Check size={20} />
                   <span className="font-medium">GitHub configured</span>
                 </div>
               ) : (
                 <>
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-                    <p className="text-blue-800 font-medium mb-2">Create a GitHub Personal Access Token:</p>
-                    <p className="text-blue-700 text-sm mb-3">
+                  <div className="bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm p-4 mb-4">
+                    <p className="text-[#0F766E] font-medium mb-2">Create a GitHub Personal Access Token:</p>
+                    <p className="text-[#0D5F59] text-sm mb-3">
                       The VM needs this to push/pull code from your repo. Go to GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token.
                     </p>
-                    <p className="text-blue-700 text-sm mb-2">
-                      <strong>Required scopes:</strong> <code className="bg-blue-100 px-1">repo</code>, <code className="bg-blue-100 px-1">workflow</code>, <code className="bg-blue-100 px-1">read:org</code>
+                    <p className="text-[#0D5F59] text-sm mb-2">
+                      <strong>Required scopes:</strong> <code className="bg-[#F0EEE8] px-1">repo</code>, <code className="bg-[#F0EEE8] px-1">workflow</code>, <code className="bg-[#F0EEE8] px-1">read:org</code>
                     </p>
                     <a 
                       href="https://github.com/settings/tokens/new?scopes=repo,workflow,read:org" 
                       target="_blank" 
                       rel="noopener noreferrer"
-                      className="text-blue-600 underline text-sm"
+                      className="text-[#0F766E] underline text-sm"
                     >
                       Create Token on GitHub
                     </a>
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Enter your GitHub PAT:</label>
+                    <label className="block text-sm font-medium text-[#57534E] mb-2">Enter your GitHub PAT:</label>
                     <input
                       type="password"
                       value={githubPat}
                       onChange={(e) => setGithubPat(e.target.value)}
                       placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                      className="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-400"
+                      className="w-full px-4 py-2 border-2 border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
                     />
-                    <p className="text-gray-500 text-xs mt-1">
+                    <p className="text-[#57534E] text-xs mt-1">
                       Stored in Secret Manager and fetched by your VM at boot
                     </p>
                   </div>
                   {error && (
-                    <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                    <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-sm text-red-700 text-sm">
                       {error}
                     </div>
                   )}
@@ -3713,7 +3713,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                               }
                             }}
                             disabled={!githubPat.trim()}
-                            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg"
+                            className="bg-[#0F766E] hover:bg-[#0D5F59] disabled:bg-[#A8A29E] text-white px-4 py-2 rounded-sm"
                           >
                             Save GitHub Configuration
                           </button>
@@ -3725,10 +3725,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
         {/* Step 3: Google Cloud */}
         <div className="space-y-2">
-          <StepHeader stepNumber={3} title="Step 3: Google Cloud" icon={<Server className="text-blue-600" size={24} />} isComplete={isStepCompleted(3)} isActive={isStepActive(3)} isLocked={isStepLocked(3)} info="One Google sign-in powers everything: Firebase apps, CI deploy accounts (WIF), your VM, and the agent service account." onEdit={() => editStep(3)} expandedSteps={expandedSteps} toggleStep={toggleStep} />
+          <StepHeader stepNumber={3} title="Step 3: Google Cloud" icon={<Server className="text-[#0F766E]" size={24} />} isComplete={isStepCompleted(3)} isActive={isStepActive(3)} isLocked={isStepLocked(3)} info="One Google sign-in powers everything: Firebase apps, CI deploy accounts (WIF), your VM, and the agent service account." onEdit={() => editStep(3)} expandedSteps={expandedSteps} toggleStep={toggleStep} />
         
           {expandedSteps.includes(3) && isStepLocked(3) && (
-            <div className="bg-[#FAF9F6] rounded-sm shadow-sm p-6 border border-[#C8D4E0] -mt-2 text-center text-gray-500">
+            <div className="bg-[#FAF9F6] rounded-sm shadow-sm p-6 border border-[#C8D4E0] -mt-2 text-center text-[#57534E]">
               Complete Step 2 first to unlock this step.
             </div>
           )}
@@ -3736,7 +3736,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           {expandedSteps.includes(3) && !isStepLocked(3) && (
             <div className="bg-[#FAF9F6] rounded-sm shadow-sm p-6 border border-[#C8D4E0] -mt-2 space-y-6">
                       {gcpEmailMismatch && (
-                        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                        <div className="bg-yellow-50 border border-yellow-200 rounded-sm p-4">
                           <p className="text-yellow-800 font-medium mb-1">Different Google accounts detected</p>
                           <p className="text-yellow-700 text-sm">
                             You're signed in to the app as <strong>{user?.email}</strong> but connected Google Cloud as <strong>{gcpConsentEmail}</strong>.
@@ -3746,15 +3746,15 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         </div>
                       )}
                       {/* 1. Connect Google Cloud & Service Account */}
-                      <section id="gcp-connect-section" className={`rounded-lg p-4 -mx-4 ${gcpConnected && godSaEmail ? 'bg-green-50 border border-green-200' : ''}`}>
-<h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${gcpConnected && godSaEmail ? 'text-green-700' : 'text-gray-700'}`}>
+                      <section id="gcp-connect-section" className={`rounded-sm p-4 -mx-4 ${gcpConnected && godSaEmail ? 'bg-green-50 border border-green-200' : ''}`}>
+<h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${gcpConnected && godSaEmail ? 'text-green-700' : 'text-[#57534E]'}`}>
   {gcpConnected && godSaEmail && <Check size={16} className="text-green-600" />}
   1. Connect Google Cloud & Service Account
   {gcpConnected && godSaEmail && (
     <button
       type="button"
       onClick={handleConnectGoogle}
-      className="ml-auto text-[11px] font-medium text-blue-600 underline hover:text-blue-800"
+      className="ml-auto text-[11px] font-medium text-[#0F766E] underline hover:text-[#0F766E]"
       title="Refresh your Google Cloud access token"
     >
       Reconnect Google Cloud Account
@@ -3762,17 +3762,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   )}
 </h3>
                   {!gcpConnected ? (
-                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-5 mb-5 flex items-center justify-between gap-4">
+                    <div className="bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm p-5 mb-5 flex items-center justify-between gap-4">
                       <div className="flex-1">
-                        <h4 className="font-bold text-blue-800 text-sm mb-1">🔌 One-Click Setup Available</h4>
-                        <p className="text-blue-700 text-xs">
+                        <h4 className="font-bold text-[#0F766E] text-sm mb-1">🔌 One-Click Setup Available</h4>
+                        <p className="text-[#0D5F59] text-xs">
                           Connect your Google Cloud Account to programmatically create and configure your Service Account in one click.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={handleConnectGoogle}
-                        className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                        className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-xs font-semibold flex items-center gap-1.5"
                       >
                         <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12.24 10.285V13.4h6.887c-.275 1.565-1.88 4.604-6.887 4.604-4.33 0-7.866-3.577-7.866-8s3.536-8 7.866-8c2.46 0 4.105 1.025 5.047 1.926l2.427-2.334C17.955 2.192 15.34 1 12.24 1s-10 4.51-10 10 4.51 10 10 10c10.45 0 10-9.285 10-11H12.24z"/></svg>
                         Connect Google Account
@@ -3780,7 +3780,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     </div>
                   ) : (
                     gcpProjects.length > 0 && (
-                      <div className="bg-green-50 border border-green-200 rounded-xl p-5 mb-5">
+                      <div className="bg-green-50 border border-green-200 rounded-sm p-5 mb-5">
                         <h4 className="font-bold text-green-800 text-md mb-2 flex items-center gap-1.5">
                           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-green-600 text-xs text-white">A</span>
                           Programmatic Auto-Generation (Recommended)
@@ -3791,7 +3791,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         
                         <div className="space-y-3">
                           <div className="flex items-center gap-2">
-                            <label className="text-xs font-semibold text-gray-700">Select GCP Project:</label>
+                            <label className="text-xs font-semibold text-[#57534E]">Select GCP Project:</label>
 <select
   value={autoGenProjectId}
   onChange={(e) => {
@@ -3806,7 +3806,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       setBillingApiError(null);
     }
   }}
-  className="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:border-blue-400 text-gray-800 font-medium"
+  className="flex-1 px-3 py-1.5 border border-[#C8D4E0] rounded-sm text-xs focus:outline-none focus:border-[#0F766E] text-[#1C1917] font-medium"
 >
                               <option value="">-- Choose project --</option>
                               {gcpProjects.map(p => (
@@ -3824,30 +3824,30 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                               <span className="text-lg leading-none">+</span> Create New GCP Project
                             </button>
                           ) : (
-                            <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-lg p-3">
+                            <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-3">
                               <div className="flex items-center justify-between mb-2">
-                                <p className="text-xs font-semibold text-gray-700">Create a new GCP project</p>
-                                <button type="button" onClick={() => setShowNewProjectForm(false)} className="text-gray-400 hover:text-gray-600 text-xs">Cancel</button>
+                                <p className="text-xs font-semibold text-[#57534E]">Create a new GCP project</p>
+                                <button type="button" onClick={() => setShowNewProjectForm(false)} className="text-[#A8A29E] hover:text-[#57534E] text-xs">Cancel</button>
                               </div>
-                              <label className="block text-xs font-medium text-gray-700 mb-1">Project Name:</label>
+                              <label className="block text-xs font-medium text-[#57534E] mb-1">Project Name:</label>
                               <div className="flex gap-2">
                                 <input
                                   type="text"
                                   value={newProjectName}
                                   onChange={(e) => setNewProjectName(e.target.value)}
                                   placeholder="My App"
-                                  className="flex-grow px-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:border-blue-400"
+                                  className="flex-grow px-3 py-1.5 border border-[#C8D4E0] rounded-sm text-xs focus:outline-none focus:border-[#0F766E]"
                                 />
                                 <button
                                   type="button"
                                   onClick={createGcpProject}
                                   disabled={creatingProject || !newProjectName.trim()}
-                                  className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white px-3 py-1.5 rounded-lg text-xs whitespace-nowrap"
+                                  className="bg-[#059669] hover:bg-[#047857] disabled:bg-[#A8A29E] text-white px-3 py-1.5 rounded-sm text-xs whitespace-nowrap"
                                 >
                                   {creatingProject ? 'Creating...' : 'Create'}
                                 </button>
                               </div>
-                              <p className="text-xs text-gray-500 mt-1">A project ID will be auto-generated from the name.</p>
+                              <p className="text-xs text-[#57534E] mt-1">A project ID will be auto-generated from the name.</p>
                             </div>
                           )}
                           
@@ -3856,7 +3856,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                               type="button"
                               onClick={() => handleAutoGenerateServiceAccount(autoGenProjectId)}
                               disabled={autoGeneratingSa}
-                              className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                              className="bg-[#059669] hover:bg-[#047857] disabled:bg-[#A8A29E] text-white px-4 py-2 rounded-sm text-xs font-semibold flex items-center gap-1.5"
                             >
                               {autoGeneratingSa ? (
                                 <>
@@ -3876,28 +3876,28 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   )}
 
                   {gcpConnected && gcpProjects.length > 0 && (
-                    <div className="text-center text-xs text-gray-400 my-5 flex items-center justify-center gap-2">
-                      <span className="h-px bg-gray-200 flex-grow"></span>
+                    <div className="text-center text-xs text-[#A8A29E] my-5 flex items-center justify-center gap-2">
+                      <span className="h-px bg-[#F0EEE8] flex-grow"></span>
                       <span>OR</span>
-                      <span className="h-px bg-gray-200 flex-grow"></span>
+                      <span className="h-px bg-[#F0EEE8] flex-grow"></span>
                     </div>
                   )}
 
-                  <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-xl p-5 mb-4">
-                    <h4 className="font-bold text-gray-700 text-md mb-2 flex items-center gap-1.5">
+                  <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-5 mb-4">
+                    <h4 className="font-bold text-[#57534E] text-md mb-2 flex items-center gap-1.5">
                       {gcpConnected && gcpProjects.length > 0 && (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gray-500 text-xs text-white">B</span>
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F0EEE8]0 text-xs text-white">B</span>
                       )}
                       Manual Setup Fallback
                     </h4>
-                    <p className="text-gray-600 text-xs mb-3">
+                    <p className="text-[#57534E] text-xs mb-3">
                       If you prefer to configure permissions yourself, follow these manual steps:
                     </p>
-                    <ol className="list-decimal list-inside space-y-1 text-gray-600 text-xs">
+                    <ol className="list-decimal list-inside space-y-1 text-[#57534E] text-xs">
                       <li>Go to <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer" className="underline font-medium">Google Cloud IAM → Service Accounts</a></li>
                       <li>Select your project from the dropdown at the top</li>
                       <li>Click "+ Create Service Account"</li>
-                      <li>Name: <code className="bg-gray-200 px-1">secureagent</code></li>
+                      <li>Name: <code className="bg-[#F0EEE8] px-1">secureagent</code></li>
                       <li>Grant roles: <strong>Compute Admin</strong>, <strong>Service Account User</strong>, <strong>Project Billing Manager</strong>, and <strong>Service Usage Admin</strong></li>
                       <li>After creation, click <strong>Actions → Manage keys → Add key → Create new key</strong></li>
                       <li>Select <strong>JSON</strong> and download</li>
@@ -3906,7 +3906,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       </div>
 
                       {billingEnabled === false && (
-                        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">
+                        <div className="bg-yellow-50 border border-yellow-200 rounded-sm p-4 mb-4">
                           <p className="text-yellow-800 font-semibold text-xs mb-1">⚠️ Billing Not Linked</p>
                           <p className="text-yellow-700 text-xs">
                             Billing is linked in the Billing section below. You can continue and come back to link it later.
@@ -3917,20 +3917,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       </section>
 
                       {/* 2. Firebase */}
-                      <section className={`rounded-lg p-4 -mx-4 ${firebaseStagingData?.projectId && firebaseProductionData?.projectId ? 'bg-green-50 border border-green-200' : ''}`}>
-                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${firebaseStagingData?.projectId && firebaseProductionData?.projectId ? 'text-green-700' : 'text-gray-700'}`}>
+                      <section className={`rounded-sm p-4 -mx-4 ${firebaseStagingData?.projectId && firebaseProductionData?.projectId ? 'bg-green-50 border border-green-200' : ''}`}>
+                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${firebaseStagingData?.projectId && firebaseProductionData?.projectId ? 'text-green-700' : 'text-[#57534E]'}`}>
                           {firebaseStagingData?.projectId && firebaseProductionData?.projectId && <Check size={16} className="text-green-600" />}
                           2. Firebase (staging + production)
                         </h3>
                   {!gcpAccessToken && (
-                    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">
+                    <div className="bg-yellow-50 border border-yellow-200 rounded-sm p-4 mb-4">
                       <p className="text-yellow-800 font-medium mb-2">Google Cloud Connection Required</p>
                       <p className="text-yellow-700 text-sm mb-3">
                         Connect Google Cloud below to enable automatic Firebase project discovery.
                       </p>
                       <button
                         onClick={handleConnectGoogle}
-                        className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
+                        className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-sm"
                       >
                         Connect Google Cloud Account
                       </button>
@@ -3941,12 +3941,12 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     <>
                       {/* Load existing Firebase projects dropdowns */}
                       <div className="mb-4">
-                        <p className="text-sm font-medium text-gray-700 mb-2">Select existing or auto-create both:</p>
+                        <p className="text-sm font-medium text-[#57534E] mb-2">Select existing or auto-create both:</p>
                         {firebaseProjects.length === 0 && !loadingFirebaseProjects && (
                           <div className="mb-4">
                             <button
                               onClick={fetchFirebaseProjects}
-                              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
+                              className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-sm"
                             >
                               Load My Firebase Projects
                             </button>
@@ -3954,8 +3954,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         )}
 
                         {loadingFirebaseProjects && (
-                          <div className="flex items-center gap-2 text-blue-700 mb-4">
-                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                          <div className="flex items-center gap-2 text-[#0D5F59] mb-4">
+                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-[#0F766E]"></div>
                             <span className="text-sm">{firebaseAutoConfigMessage || 'Loading Firebase projects...'}</span>
                           </div>
                         )}
@@ -3963,11 +3963,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         {firebaseProjects.length > 0 && (
                           <div className="space-y-4 mb-4">
                             <div>
-                              <label className="block text-sm font-medium text-gray-700 mb-1">Staging Firebase Project (leave blank to auto-create):</label>
+                              <label className="block text-sm font-medium text-[#57534E] mb-1">Staging Firebase Project (leave blank to auto-create):</label>
                               <select
                                 value={selectedFirebaseStagingProject}
                                 onChange={(e) => setSelectedFirebaseStagingProject(e.target.value)}
-                                className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-400"
+                                className="w-full px-3 py-2 border-2 border-[#C8D4E0] rounded-sm text-sm focus:outline-none focus:border-[#0F766E]"
                               >
                                 <option value="">— Auto-create staging —</option>
                                 {firebaseProjects.map(proj => (
@@ -3979,11 +3979,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                             </div>
 
                             <div>
-                              <label className="block text-sm font-medium text-gray-700 mb-1">Production Firebase Project (leave blank to auto-create):</label>
+                              <label className="block text-sm font-medium text-[#57534E] mb-1">Production Firebase Project (leave blank to auto-create):</label>
                               <select
                                 value={selectedFirebaseProductionProject}
                                 onChange={(e) => setSelectedFirebaseProductionProject(e.target.value)}
-                                className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-400"
+                                className="w-full px-3 py-2 border-2 border-[#C8D4E0] rounded-sm text-sm focus:outline-none focus:border-[#0F766E]"
                               >
                                 <option value="">— Auto-create production —</option>
                                 {firebaseProjects.map(proj => (
@@ -3994,7 +3994,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                               </select>
                             </div>
 
-                            <p className="text-xs text-gray-500">
+                            <p className="text-xs text-[#57534E]">
                               Staging uses {projectId ? `existing project "${projectId}"` : 'a new project'}.
                               Production is always a new project.
                             </p>
@@ -4002,7 +4002,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                             <button
                               onClick={handleSetupExistingFirebase}
                               disabled={autoConfiguringFirebase}
-                              className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg text-sm"
+                              className="bg-[#0F766E] hover:bg-[#0D5F59] disabled:bg-[#A8A29E] text-white px-4 py-2 rounded-sm text-sm"
                             >
                               {autoConfiguringFirebase ? 'Configuring...' : 'Configure & Auto-Create Firebase'}
                             </button>
@@ -4012,46 +4012,46 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       </div>
 
                       {firebaseAutoConfigMessage && !autoConfiguringFirebase && (
-                        <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-700 text-sm">
+                        <div className="mb-4 p-3 bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm text-[#0D5F59] text-sm">
                           {firebaseAutoConfigMessage}
                         </div>
                       )}
 
                       {autoConfiguringFirebase && (
-                        <div className="flex items-center gap-2 text-blue-700 mb-4">
-                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                        <div className="flex items-center gap-2 text-[#0D5F59] mb-4">
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-[#0F766E]"></div>
                           <span className="text-sm">{firebaseAutoConfigMessage}</span>
                         </div>
                       )}
                     </>
                   )}
 
-                  <div className="border-t border-gray-200 pt-4 mt-4">
-                    <p className="text-sm font-medium text-gray-700 mb-2">Or paste Firebase configs manually:</p>
+                  <div className="border-t border-[#C8D4E0] pt-4 mt-4">
+                    <p className="text-sm font-medium text-[#57534E] mb-2">Or paste Firebase configs manually:</p>
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Staging Firebase SDK config:</label>
+                      <label className="block text-sm font-medium text-[#57534E] mb-2">Staging Firebase SDK config:</label>
                       <textarea
                         value={firebaseConfigStaging}
                         onChange={(e) => setFirebaseConfigStaging(e.target.value)}
                         placeholder='{"apiKey": "AIza...", "authDomain": "...", "projectId": "..."}'
-                        className="w-full h-28 px-3 py-2 border-2 border-gray-200 rounded-lg font-mono text-xs focus:outline-none focus:border-blue-400"
+                        className="w-full h-28 px-3 py-2 border-2 border-[#C8D4E0] rounded-sm font-mono text-xs focus:outline-none focus:border-[#0F766E]"
                       />
                     </div>
 
                     <div className="mb-4">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Production Firebase SDK config:</label>
+                      <label className="block text-sm font-medium text-[#57534E] mb-2">Production Firebase SDK config:</label>
                       <textarea
                         value={firebaseConfigProduction}
                         onChange={(e) => setFirebaseConfigProduction(e.target.value)}
                         placeholder='{"apiKey": "AIza...", "authDomain": "...", "projectId": "..."}'
-                        className="w-full h-28 px-3 py-2 border-2 border-gray-200 rounded-lg font-mono text-xs focus:outline-none focus:border-blue-400"
+                        className="w-full h-28 px-3 py-2 border-2 border-[#C8D4E0] rounded-sm font-mono text-xs focus:outline-none focus:border-[#0F766E]"
                       />
                     </div>
 
                     <button
                       onClick={handleSetupFirebase}
                       disabled={!firebaseConfigStaging.trim() || !firebaseConfigProduction.trim()}
-                      className="bg-gray-600 hover:bg-gray-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg"
+                      className="bg-[#A8A29E] hover:bg-[#78716C] disabled:bg-[#A8A29E] text-white px-4 py-2 rounded-sm"
                     >
                       Configure Firebase Manually
                     </button>
@@ -4060,20 +4060,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
                       {/* 3. Billing */}
                       <section
-                        className={`rounded-lg p-4 -mx-4 ${billingLinkedSuccess ? 'bg-green-50 border border-green-200' : ''}`}
+                        className={`rounded-sm p-4 -mx-4 ${billingLinkedSuccess ? 'bg-green-50 border border-green-200' : ''}`}
                         data-billing-linked={billingLinkedSuccess || billingEnabled === true ? 'true' : 'false'}
                       >
-                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${billingLinkedSuccess ? 'text-green-700' : 'text-gray-700'}`}>
+                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${billingLinkedSuccess ? 'text-green-700' : 'text-[#57534E]'}`}>
                           {billingLinkedSuccess && <Check size={16} className="text-green-600" />}
                           3. Billing
                         </h3>
                 <div className="space-y-4">
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-[#57534E]">
                     GCP requires an active billing account linked to your project to enable Compute Engine and create your VM. Select your Google Cloud billing account below to link it programmatically.
                   </p>
 
                   {billingChecking && (
-                    <p className="text-xs text-blue-600 flex items-center gap-1">
+                    <p className="text-xs text-[#0F766E] flex items-center gap-1">
                       <span className="animate-spin text-sm">⟳</span>
                       Detecting billing accounts from your Google Cloud profile...
                     </p>
@@ -4083,11 +4083,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   {!billingChecking && billingAccounts.length > 0 && (
                     <div className="space-y-3">
                       <div className="flex items-center gap-2">
-                        <label className="text-xs font-semibold text-gray-700">Billing Account:</label>
+                        <label className="text-xs font-semibold text-[#57534E]">Billing Account:</label>
                         <select
                           value={selectedBillingAccount}
                           onChange={(e) => setSelectedBillingAccount(e.target.value)}
-                          className="flex-grow px-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:border-blue-400 text-gray-800 font-medium"
+                          className="flex-grow px-3 py-1.5 border border-[#C8D4E0] rounded-sm text-xs focus:outline-none focus:border-[#0F766E] text-[#1C1917] font-medium"
                         >
                           {billingAccounts.map(acc => (
                             <option key={acc.name} value={acc.name}>{acc.displayName}</option>
@@ -4098,7 +4098,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         type="button"
                         onClick={() => linkBillingAccount()}
                         disabled={linkingBilling}
-                        className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-400 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                        className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-[#A8A29E] text-white px-3 py-1.5 rounded-sm text-xs font-semibold flex items-center gap-1.5"
                       >
                         {linkingBilling ? (
                           <>
@@ -4120,20 +4120,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         The Cloud Billing API is enabled but still propagating across Google's infrastructure. This can take a few minutes. You can wait and retry, or paste your billing account name below to continue without waiting.
                       </p>
                       <div className="flex items-center gap-2">
-                        <label className="text-xs font-semibold text-gray-700">Billing Account:</label>
+                        <label className="text-xs font-semibold text-[#57534E]">Billing Account:</label>
                         <input
                           type="text"
                           value={manualBillingAccount}
                           onChange={(e) => setManualBillingAccount(e.target.value)}
                           placeholder="billingAccounts/012345-678901-234567"
-                          className="flex-grow px-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:border-blue-400 text-gray-800 font-medium"
+                          className="flex-grow px-3 py-1.5 border border-[#C8D4E0] rounded-sm text-xs focus:outline-none focus:border-[#0F766E] text-[#1C1917] font-medium"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => linkBillingAccount(manualBillingAccount)}
                         disabled={linkingBilling || !manualBillingAccount}
-                        className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-400 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                        className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-[#A8A29E] text-white px-3 py-1.5 rounded-sm text-xs font-semibold flex items-center gap-1.5"
                       >
                         {linkingBilling ? (
                           <>
@@ -4159,7 +4159,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           <button
                             type="button"
                             onClick={handleConnectGoogle}
-                            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
+                            className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-sm"
                           >
                             Connect Google Cloud Account
                           </button>
@@ -4179,7 +4179,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     setAutoGenProjectId(e.target.value);
     setBillingApiError(null);
   }}
-  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+  className="w-full rounded-sm border border-[#C8D4E0] px-3 py-2 text-sm"
 >
                               <option value="" disabled>Select a GCP project…</option>
                               {gcpProjects.map((p) => (
@@ -4187,12 +4187,12 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                               ))}
                             </select>
                           ) : (
-                            <p className="text-[11px] text-gray-500">
+                            <p className="text-[11px] text-[#57534E]">
                               No projects are loaded yet — click “Reconnect Google Cloud Account” below (or use the
                               programmatic setup above) to refresh the project list.
                             </p>
                           )}
-                          <p className="text-[11px] text-gray-500">
+                          <p className="text-[11px] text-[#57534E]">
                             No project listed? Create one with “+ Create New Project” or “⚡ Programmatically Setup Service Account”
                             in the <button type="button" onClick={() => document.getElementById('gcp-connect-section')?.scrollIntoView({ behavior: 'smooth' })} className="underline font-semibold text-yellow-800 hover:text-yellow-950">Connect Google Cloud &amp; Service Account</button> section above.
                           </p>
@@ -4207,13 +4207,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           <button
                             type="button"
                             onClick={handleConnectGoogle}
-                            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
+                            className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-sm"
                           >
                             Reconnect Google Cloud Account
                           </button>
                         </>
                       )}
-                      <p className="text-[11px] text-gray-500">
+                      <p className="text-[11px] text-[#57534E]">
                         You can also try Re-check below — it re-runs discovery using the current connection.
                       </p>
                     </div>
@@ -4234,7 +4234,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   </button>
 
                   {error && (
-                    <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                    <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-sm text-red-700 text-sm">
                       {error}
                       <button onClick={() => setError(null)} className="ml-2 text-red-500 underline text-xs">Dismiss</button>
                     </div>
@@ -4243,20 +4243,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       </section>
 
                       {/* 4. CI Deployment (OIDC) */}
-                      <section className={`rounded-lg p-4 -mx-4 ${gcpWifProviderName && gcpSaStagingEmail && gcpSaProductionEmail ? 'bg-green-50 border border-green-200' : ''}`}>
-                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${gcpWifProviderName && gcpSaStagingEmail && gcpSaProductionEmail ? 'text-green-700' : 'text-gray-700'}`}>
+                      <section className={`rounded-sm p-4 -mx-4 ${gcpWifProviderName && gcpSaStagingEmail && gcpSaProductionEmail ? 'bg-green-50 border border-green-200' : ''}`}>
+                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${gcpWifProviderName && gcpSaStagingEmail && gcpSaProductionEmail ? 'text-green-700' : 'text-[#57534E]'}`}>
                           {gcpWifProviderName && gcpSaStagingEmail && gcpSaProductionEmail && <Check size={16} className="text-green-600" />}
                           4. CI Deployment (OIDC)
                         </h3>
                   {!gcpAccessToken && (
-                    <div className="mb-4 bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                    <div className="mb-4 bg-yellow-50 border border-yellow-200 rounded-sm p-4">
                       <p className="text-yellow-800 font-medium mb-1">Google Cloud Connection Required</p>
                       <p className="text-yellow-700 text-sm mb-3">
                         OIDC setup requires a Google Cloud access token. Connect your account to continue.
                       </p>
                       <button
                         onClick={handleConnectGoogle}
-                        className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
+                        className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-sm"
                       >
                         Connect Google Cloud Account
                       </button>
@@ -4295,14 +4295,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       }
                     }}
                     disabled={!githubPat.trim() || oidcSetupStatus === 'creating'}
-                    className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg"
+                    className="bg-[#0F766E] hover:bg-[#0D5F59] disabled:bg-[#A8A29E] text-white px-4 py-2 rounded-sm"
                   >
                     {oidcSetupStatus === 'creating' ? 'Setting up OIDC...' : 'Save & Setup OIDC Deployment'}
                   </button>
 
                   {/* Repo collision warning */}
                   {repoCollision && !repoCollisionChoice && (
-                    <div className="mt-4 p-4 bg-yellow-50 border border-yellow-300 rounded-lg space-y-3">
+                    <div className="mt-4 p-4 bg-yellow-50 border border-yellow-300 rounded-sm space-y-3">
                       <div className="flex items-start gap-2">
                         <AlertTriangle size={18} className="text-yellow-600 mt-0.5 shrink-0" />
                         <div>
@@ -4318,7 +4318,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           onClick={() => {
                             setRepoCollisionChoice('override');
                           }}
-                          className="bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium"
+                          className="bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1.5 rounded-sm text-sm font-medium"
                         >
                           Override existing code
                         </button>
@@ -4326,7 +4326,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           onClick={() => {
                             setRepoCollisionChoice('rename');
                           }}
-                          className="bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 px-3 py-1.5 rounded-lg text-sm font-medium"
+                          className="bg-white hover:bg-[#F0EEE8] text-[#57534E] border border-[#C8D4E0] px-3 py-1.5 rounded-sm text-sm font-medium"
                         >
                           Choose different name
                         </button>
@@ -4336,7 +4336,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
                   {/* Repo collision: user chose to override */}
                   {repoCollision && repoCollisionChoice === 'override' && (
-                    <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                    <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-sm">
                       <p className="text-yellow-800 text-sm">
                         The VM will overwrite the contents of <code className="bg-yellow-100 px-1 rounded">{repoCollision.fullName}</code> with the SecureAgentBase template.
                       </p>
@@ -4350,7 +4350,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           }
                         }}
                         disabled={oidcSetupStatus === 'creating'}
-                        className="mt-2 bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium"
+                        className="mt-2 bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1.5 rounded-sm text-sm font-medium"
                       >
                         {oidcSetupStatus === 'creating' ? 'Setting up OIDC...' : 'Confirm override'}
                       </button>
@@ -4359,15 +4359,15 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
                   {/* Repo collision: user chose different name */}
                   {repoCollision && repoCollisionChoice === 'rename' && (
-                    <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg space-y-2">
-                      <label className="block text-sm font-medium text-blue-800">Enter a new repository name:</label>
+                    <div className="mt-4 p-3 bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm space-y-2">
+                      <label className="block text-sm font-medium text-[#0F766E]">Enter a new repository name:</label>
                       <div className="flex gap-2">
                         <input
                           type="text"
                           value={repoCollisionNewName}
                           onChange={(e) => setRepoCollisionNewName(e.target.value)}
                           placeholder={`${repoCollision.name}-new`}
-                          className="flex-1 px-3 py-1.5 border border-blue-300 rounded-lg text-sm focus:outline-none focus:border-blue-500"
+                          className="flex-1 px-3 py-1.5 border border-[#0F766E] rounded-sm text-sm focus:outline-none focus:border-[#0F766E]"
                         />
                         <button
                           onClick={async () => {
@@ -4381,7 +4381,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                             }
                           }}
                           disabled={oidcSetupStatus === 'creating'}
-                          className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium"
+                          className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-3 py-1.5 rounded-sm text-sm font-medium"
                         >
                           {oidcSetupStatus === 'creating' ? 'Setting up OIDC...' : 'Continue'}
                         </button>
@@ -4390,16 +4390,16 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   )}
                   
                   {oidcSetupStatus === 'creating' && (
-                    <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                      <div className="flex items-center gap-2 text-blue-700">
-                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                    <div className="mt-4 p-3 bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm">
+                      <div className="flex items-center gap-2 text-[#0D5F59]">
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-[#0F766E]"></div>
                         <span className="text-sm font-medium">{oidcSetupStep}</span>
                       </div>
                     </div>
                   )}
 
                   {oidcSetupStatus === 'done' && githubVarUploaded && (
-                    <div className="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg">
+                    <div className="mt-4 p-3 bg-green-50 border border-green-200 rounded-sm">
                       <div className="flex items-center gap-2 text-green-700">
                         <Check size={18} />
                         <span className="text-sm font-medium">
@@ -4416,7 +4416,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   )}
 
                   {oidcSetupStatus === 'error' && (
-                    <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2">
+                    <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-sm flex items-center gap-2">
                       <AlertTriangle className="text-red-500" size={18} />
                       <span className="text-red-700 text-sm">{oidcSetupStep}</span>
                     </div>
@@ -4424,25 +4424,25 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       </section>
 
                       {/* 5. Create VM */}
-                      <section className={`rounded-lg p-4 -mx-4 ${vmIp ? 'bg-green-50 border border-green-200' : ''}`}>
-                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${vmIp ? 'text-green-700' : 'text-gray-700'}`}>
+                      <section className={`rounded-sm p-4 -mx-4 ${vmIp ? 'bg-green-50 border border-green-200' : ''}`}>
+                        <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${vmIp ? 'text-green-700' : 'text-[#57534E]'}`}>
                           {vmIp && <Check size={16} className="text-green-600" />}
                           5. Create VM
                         </h3>
                         {isStepCompleted(3) && !showRecreateOptions ? (
                  <div className="space-y-4">
-                   <div className="flex items-center gap-2 text-green-600 bg-green-50 p-4 rounded-lg">
+                   <div className="flex items-center gap-2 text-green-600 bg-green-50 p-4 rounded-sm">
                      <Check size={20} />
                      <span className="font-medium">VM created and ready at {vmIp}</span>
                    </div>
                    
-                   <div className="border border-[#C8D4E0] rounded-lg p-4">
+                   <div className="border border-[#C8D4E0] rounded-sm p-4">
                      <div className="flex items-center justify-between mb-3">
-                       <h3 className="font-medium text-gray-700">VM Serial Port Logs</h3>
+                       <h3 className="font-medium text-[#57534E]">VM Serial Port Logs</h3>
                        <button
                          onClick={fetchVmLogs}
                          disabled={loadingVmLogs}
-                         className="text-sm bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-lg flex items-center gap-1"
+                         className="text-sm bg-[#F0EEE8] hover:bg-[#F0EEE8] px-3 py-1 rounded-sm flex items-center gap-1"
                        >
                          {loadingVmLogs ? (
                            <span className="animate-spin">⟳</span>
@@ -4453,7 +4453,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                        </button>
                      </div>
                      {loadingVmLogs ? (
-                       <div className="flex items-center justify-center py-8 text-blue-600">
+                       <div className="flex items-center justify-center py-8 text-[#0F766E]">
                          <div className="animate-spin mr-2">⟳</div>
                          Fetching VM logs...
                        </div>
@@ -4462,7 +4462,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                          {vmLogs}
                        </pre>
                      ) : (
-                       <p className="text-gray-500 text-sm">Click "Refresh Logs" to view VM startup output</p>
+                       <p className="text-[#57534E] text-sm">Click "Refresh Logs" to view VM startup output</p>
                      )}
                    </div>
 
@@ -4472,9 +4472,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           type="checkbox"
                           checked={useOptimizedBundle}
                           onChange={(e) => setUseOptimizedBundle(e.target.checked)}
-                          className="w-4 h-4 rounded border-gray-300"
+                          className="w-4 h-4 rounded border-[#C8D4E0]"
                         />
-                        <span className="text-sm text-gray-600">Optimized</span>
+                        <span className="text-sm text-[#57534E]">Optimized</span>
                       </label>
                        <button
                          onClick={async () => {
@@ -4482,13 +4482,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                            await deleteVm();
                          }}
                          disabled={deletingVm}
-                         className="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-lg disabled:opacity-50"
+                         className="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-sm disabled:opacity-50"
                        >
                          {deletingVm ? 'Deleting...' : 'Delete VM'}
                        </button>
                        <button
                          onClick={() => { setShowRecreateOptions(true); setStep4Status('idle'); setError(null); }}
-                         className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg"
+                         className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm"
                        >
                          Recreate VM
                        </button>
@@ -4496,16 +4496,16 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                  </div>
                         ) : (
                           <>
-                  <p className="text-gray-600 mb-4">
+                  <p className="text-[#57534E] mb-4">
                     Enable required APIs and create a VM. The VM will automatically fork SecureAgentBase, set up GitHub Actions, download Kimaki, and create a Discord channel.
                   </p>
                   
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">GCP Zone:</label>
+                    <label className="block text-sm font-medium text-[#57534E] mb-2">GCP Zone:</label>
                     <select
                       value={vmZone}
                       onChange={(e) => setVmZone(e.target.value)}
-                      className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-400"
+                      className="w-full px-3 py-2 border-2 border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
                     >
                       <option value="us-east1-b">us-east1-b</option>
                       <option value="us-east1-c">us-east1-c</option>
@@ -4525,11 +4525,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   </div>
                   
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Machine Type:</label>
+                    <label className="block text-sm font-medium text-[#57534E] mb-2">Machine Type:</label>
                     <select
                       value={vmMachineType}
                       onChange={(e) => setVmMachineType(e.target.value)}
-                      className="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-400"
+                      className="w-full px-3 py-2 border-2 border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
                     >
                       <option value="e2-micro">e2-micro (1 vCPU, 1GB RAM - Free)</option>
                       <option value="e2-small">e2-small (2 vCPU, 2GB RAM - ~$6-12/mo)</option>
@@ -4542,22 +4542,22 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     )}
                   </div>
                   
-                  <div className="mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                  <div className="mb-4 p-4 bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm">
                     <label className="flex items-start gap-3 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={useOptimizedBundle}
                         onChange={(e) => setUseOptimizedBundle(e.target.checked)}
-                        className="mt-1 w-5 h-5 rounded border-blue-300"
+                        className="mt-1 w-5 h-5 rounded border-[#0F766E]"
                       />
                       <div>
-                        <span className="font-medium text-blue-800">Use optimized deployment</span>
-                        <p className="text-sm text-blue-700 mt-1">
+                        <span className="font-medium text-[#0F766E]">Use optimized deployment</span>
+                        <p className="text-sm text-[#0D5F59] mt-1">
                           Download pre-bundled packages from GCS for ~60% faster setup. 
                           The bundle is GPG-signed for integrity verification.
                         </p>
                         {!useOptimizedBundle && (
-                          <p className="text-xs text-blue-600 mt-2">
+                          <p className="text-xs text-[#0F766E] mt-2">
                             Recommended for faster deployment. Uses standard apt/npm sources by default.
                           </p>
                         )}
@@ -4566,7 +4566,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     </div>
 
                     {step4Status === 'idle' && !gcpAccessToken && (
-                      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">
+                      <div className="bg-yellow-50 border border-yellow-200 rounded-sm p-4 mb-4">
                         <p className="text-yellow-800 font-semibold text-xs mb-1">⚠️ Google Cloud Disconnected</p>
                         <p className="text-yellow-700 text-xs mb-3">
                           Your Google Cloud session expired. Reconnect to check billing and enable APIs.
@@ -4574,7 +4574,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         <button
                           type="button"
                           onClick={handleConnectGoogle}
-                          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"
+                          className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-sm"
                         >
                           Reconnect Google Cloud
                         </button>
@@ -4582,7 +4582,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     )}
 
                     {(billingEnabled === false || billingEnabled === null) && gcpAccessToken && step4Status === 'idle' && (
-                     <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">
+                     <div className="bg-yellow-50 border border-yellow-200 rounded-sm p-4 mb-4">
                        <p className="text-yellow-800 font-semibold text-xs mb-1">⚠️ Billing Required</p>
                        <p className="text-yellow-700 text-xs mb-3">
                          Compute Engine requires an active billing account. Select one below before creating your VM.
@@ -4590,11 +4590,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                        {billingAccounts.length > 0 ? (
                          <div className="space-y-3">
                            <div className="flex items-center gap-2">
-                             <label className="text-xs font-semibold text-gray-700">Billing Account:</label>
+                             <label className="text-xs font-semibold text-[#57534E]">Billing Account:</label>
                              <select
                                value={selectedBillingAccount}
                                onChange={(e) => setSelectedBillingAccount(e.target.value)}
-                               className="flex-grow px-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:border-blue-400 text-gray-800 font-medium"
+                               className="flex-grow px-3 py-1.5 border border-[#C8D4E0] rounded-sm text-xs focus:outline-none focus:border-[#0F766E] text-[#1C1917] font-medium"
                              >
                                {billingAccounts.map(acc => (
                                  <option key={acc.name} value={acc.name}>{acc.displayName}</option>
@@ -4605,7 +4605,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                              type="button"
                              onClick={() => linkBillingAccount()}
                              disabled={linkingBilling}
-                             className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-400 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                             className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-[#A8A29E] text-white px-3 py-1.5 rounded-sm text-xs font-semibold flex items-center gap-1.5"
                            >
                              {linkingBilling ? (
                                <>
@@ -4626,18 +4626,18 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                                  value={selectedBillingAccount}
                                  onChange={(e) => setSelectedBillingAccount(e.target.value)}
                                  placeholder="billingAccounts/XXXXXX-XXXXXX-XXXXXX"
-                                 className="flex-grow px-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:border-blue-400"
+                                 className="flex-grow px-3 py-1.5 border border-[#C8D4E0] rounded-sm text-xs focus:outline-none focus:border-[#0F766E]"
                                />
                                <button
                                  type="button"
                                  onClick={() => linkBillingAccount()}
                                  disabled={linkingBilling || !selectedBillingAccount}
-                                 className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-400 text-white px-3 py-1.5 rounded-lg text-xs font-semibold"
+                                 className="bg-yellow-600 hover:bg-yellow-700 disabled:bg-[#A8A29E] text-white px-3 py-1.5 rounded-sm text-xs font-semibold"
                                >
                                  {linkingBilling ? 'Linking...' : 'Link'}
                                </button>
                              </div>
-                             <p className="text-[11px] text-gray-500">
+                             <p className="text-[11px] text-[#57534E]">
                                Your billing account ID is listed in the Google Cloud Billing page (Billing account ID), or appears as <code>billingAccounts/...</code> in any project's billing history.
                              </p>
                            </div>
@@ -4664,14 +4664,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                          }}
                          disabled={billingEnabled === false}
                          title={billingEnabled === false ? 'Enable billing on this project first (section 4 above)' : undefined}
-                         className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg disabled:bg-gray-400 disabled:cursor-not-allowed"
+                         className="bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm disabled:bg-[#A8A29E] disabled:cursor-not-allowed"
                        >
                          Enable APIs & Create VM
                        </button>
                        <button
                          type="button"
                          onClick={handleManualVMIP}
-                         className="border border-gray-300 hover:bg-gray-100 text-gray-700 px-4 py-2 rounded-lg text-sm"
+                         className="border border-[#C8D4E0] hover:bg-[#F0EEE8] text-[#57534E] px-4 py-2 rounded-sm text-sm"
                        >
                          I already have a VM — enter its IP
                        </button>
@@ -4679,13 +4679,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                    )}
                   
                   {(step4Status === 'enabling' || step4Status === 'complete') && (
-                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mt-3">
-                      <div className="flex items-center gap-2 text-blue-700 mb-2">
-                        <div className="animate-spin w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full"></div>
+                    <div className="bg-[#F0EEE8] border border-[#C8D4E0] rounded-sm p-4 mt-3">
+                      <div className="flex items-center gap-2 text-[#0D5F59] mb-2">
+                        <div className="animate-spin w-4 h-4 border-2 border-[#0F766E] border-t-transparent rounded-full"></div>
                         <span className="font-medium">{step4Message}</span>
                       </div>
                       {step4Logs.length > 0 && (
-                        <div className="mt-2 text-xs text-blue-600 font-mono max-h-32 overflow-y-auto">
+                        <div className="mt-2 text-xs text-[#0F766E] font-mono max-h-32 overflow-y-auto">
                           {step4Logs.map((log, i) => (
                             <div key={i}>[{log.time}] {log.message}</div>
                           ))}
@@ -4695,11 +4695,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   )}
                   
                   {step4Status === 'error' && (
-                    <div className="bg-red-50 border border-red-200 rounded-lg p-4 mt-3">
+                    <div className="bg-red-50 border border-red-200 rounded-sm p-4 mt-3">
                       <p className="text-red-700">{error}</p>
                       <button
                         onClick={() => { setStep4Status('idle'); setError(null); }}
-                        className="mt-2 text-blue-600 underline text-sm"
+                        className="mt-2 text-[#0F766E] underline text-sm"
                       >
                         Try again
                       </button>
@@ -4712,7 +4712,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         onClick={async () => {
                           createVmWithSetup({ isRecreate: true });
                         }}
-                        className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg"
+                        className="bg-[#059669] hover:bg-[#047857] text-white px-4 py-2 rounded-sm"
                       >
                         Recreate VM
                       </button>
@@ -4735,14 +4735,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           </button>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-gray-200">
-          <h2 className="text-lg font-semibold text-gray-800 mb-4">Resources</h2>
+        <div className="mt-8 pt-6 border-t border-[#C8D4E0]">
+          <h2 className="text-lg font-semibold text-[#1C1917] mb-4">Resources</h2>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <a
               href={gcpConsoleUrl('compute/instances', projectId)}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 p-3 bg-gray-50 hover:bg-gray-100 rounded-lg border border-[#C8D4E0] text-sm text-gray-700"
+              className="flex items-center gap-2 p-3 bg-[#F0EEE8] hover:bg-[#F0EEE8] rounded-sm border border-[#C8D4E0] text-sm text-[#57534E]"
             >
               <span>☁️</span>
               GCP Compute Console
@@ -4751,7 +4751,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
               href="https://console.firebase.google.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 p-3 bg-gray-50 hover:bg-gray-100 rounded-lg border border-[#C8D4E0] text-sm text-gray-700"
+              className="flex items-center gap-2 p-3 bg-[#F0EEE8] hover:bg-[#F0EEE8] rounded-sm border border-[#C8D4E0] text-sm text-[#57534E]"
             >
               <span>🔥</span>
               Firebase Console
@@ -4760,7 +4760,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
               href="https://github.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 p-3 bg-gray-50 hover:bg-gray-100 rounded-lg border border-[#C8D4E0] text-sm text-gray-700"
+              className="flex items-center gap-2 p-3 bg-[#F0EEE8] hover:bg-[#F0EEE8] rounded-sm border border-[#C8D4E0] text-sm text-[#57534E]"
             >
               <span>🐙</span>
               GitHub
@@ -4769,14 +4769,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
               href="https://discord.com/developers/applications"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 p-3 bg-gray-50 hover:bg-gray-100 rounded-lg border border-[#C8D4E0] text-sm text-gray-700"
+              className="flex items-center gap-2 p-3 bg-[#F0EEE8] hover:bg-[#F0EEE8] rounded-sm border border-[#C8D4E0] text-sm text-[#57534E]"
             >
               <span>💬</span>
               Discord Developer Portal
             </a>
             <button
               onClick={() => window.open('/preview', '_blank')}
-              className="flex items-center gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 text-sm text-blue-700 font-medium w-full text-left"
+              className="flex items-center gap-2 p-3 bg-[#F0EEE8] hover:bg-[#F0EEE8] rounded-sm border border-[#C8D4E0] text-sm text-[#0D5F59] font-medium w-full text-left"
             >
               <span>👁️</span>
               View Deployed Template Preview
@@ -4785,7 +4785,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
               href="https://github.com/kallhoffa/kimaki"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 p-3 bg-gray-50 hover:bg-gray-100 rounded-lg border border-[#C8D4E0] text-sm text-gray-700"
+              className="flex items-center gap-2 p-3 bg-[#F0EEE8] hover:bg-[#F0EEE8] rounded-sm border border-[#C8D4E0] text-sm text-[#57534E]"
             >
               <span>🤖</span>
               Kimaki CLI
@@ -4796,7 +4796,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
       {showInitModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+          <div className="bg-[#FAF9F6] rounded-sm shadow-2xl max-w-lg w-full p-6 space-y-4">
             {/* Dynamic header */}
             <div className="flex items-center gap-3">
               {stagingDeployed ? (
@@ -4807,7 +4807,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                 <div className="animate-spin text-2xl shrink-0">⟳</div>
               )}
               <div>
-                <h2 className="text-lg font-bold text-gray-900">
+                <h2 className="text-lg font-bold text-[#1C1917]">
                   {!vmInitComplete
                     ? 'VM is initializing...'
                     : !botOnline
@@ -4817,7 +4817,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         : 'All done!'
                   }
                 </h2>
-<p className="text-gray-500 text-xs">
+<p className="text-[#57534E] text-xs">
                    {!vmInitComplete
                      ? 'Cloning SecureAgentBase, installing Kimaki, and connecting to Discord. Usually 2-3 minutes.'
                      : !botOnline
@@ -4851,10 +4851,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                 ) : (
                   <div className="animate-spin w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full shrink-0" />
                 )}
-                <span className={vmInitComplete ? 'text-green-700 font-medium' : 'text-gray-700'}>
+                <span className={vmInitComplete ? 'text-green-700 font-medium' : 'text-[#57534E]'}>
                   VM initialized
                 </span>
-                {vmInitComplete && <span className="text-gray-400 text-xs ml-auto">ready</span>}
+                {vmInitComplete && <span className="text-[#A8A29E] text-xs ml-auto">ready</span>}
               </div>
 
               {/* Stage 2: Kimaki online */}
@@ -4866,15 +4866,15 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                 ) : vmInitComplete ? (
                   <div className="animate-spin w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full shrink-0" />
                 ) : (
-                  <div className="w-5 h-5 border-2 border-gray-200 rounded-full shrink-0" />
+                  <div className="w-5 h-5 border-2 border-[#C8D4E0] rounded-full shrink-0" />
                 )}
                 <span className={
                   botOnline ? 'text-green-700 font-medium'
-                    : vmInitComplete ? 'text-gray-700' : 'text-gray-400'
+                    : vmInitComplete ? 'text-[#57534E]' : 'text-[#A8A29E]'
                 }>
                   Kimaki online
                 </span>
-                {botOnline && <span className="text-gray-400 text-xs ml-auto">connected</span>}
+                {botOnline && <span className="text-[#A8A29E] text-xs ml-auto">connected</span>}
               </div>
 
               {/* Stage 3: Staging deployed */}
@@ -4886,20 +4886,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                 ) : botOnline ? (
                   <div className="animate-spin w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full shrink-0" />
                 ) : (
-                  <div className="w-5 h-5 border-2 border-gray-200 rounded-full shrink-0" />
+                  <div className="w-5 h-5 border-2 border-[#C8D4E0] rounded-full shrink-0" />
                 )}
                 <span className={
                   stagingDeployed ? 'text-green-700 font-medium'
-                    : botOnline ? 'text-gray-700' : 'text-gray-400'
+                    : botOnline ? 'text-[#57534E]' : 'text-[#A8A29E]'
                 }>
                   Staging deployed
                 </span>
-                {stagingDeployed && <span className="text-gray-400 text-xs ml-auto">live</span>}
+                {stagingDeployed && <span className="text-[#A8A29E] text-xs ml-auto">live</span>}
               </div>
             </div>
 
             {/* Serial port logs — always visible */}
-            <div className="bg-gray-900 text-green-400 p-3 rounded-lg text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
+            <div className="bg-gray-900 text-green-400 p-3 rounded-sm text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
               {vmInitLogTail || 'Waiting for serial port logs...'}
             </div>
 
@@ -4909,7 +4909,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                 href={kimakiInstallUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium w-fit"
+                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-sm text-sm font-medium w-fit"
               >
                 <Bot size={18} />
                 Authorize Kimaki in Discord
@@ -4919,7 +4919,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
             {/* Close / Continue in background */}
             <button
               onClick={() => setShowInitModal(false)}
-              className="block text-gray-500 hover:text-gray-700 text-sm underline"
+              className="block text-[#57534E] hover:text-[#57534E] text-sm underline"
             >
               {stagingDeployed ? 'Close' : 'Continue in background'}
             </button>

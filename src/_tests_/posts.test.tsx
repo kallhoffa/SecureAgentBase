@@ -18,29 +18,39 @@ beforeEach(() => {
 });
 
 describe('LandingPage', () => {
-  it('renders hero section with heading and two options', () => {
+  it('renders hero with the new sovereign cloud headline', () => {
     render(
       <MemoryRouter>
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('SecureAgentBase')).toBeInTheDocument();
-    expect(screen.getAllByText(/Agents build/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/proves it/i)).toBeInTheDocument();
-    expect(screen.getByText(/one-command bootstrap/i)).toBeInTheDocument();
-    expect(screen.getByText(/web wizard/i)).toBeInTheDocument();
+    expect(screen.getByText(/Open-Source & Self-Hosted/i)).toBeInTheDocument();
+    expect(screen.getByText(/Spin up your own AI cloud/i)).toBeInTheDocument();
+    expect(screen.getByText(/your own GCP software factory/i)).toBeInTheDocument();
   });
 
-  it('shows the guardrail pipeline in the dispatch mock', () => {
+  it('shows a realistic human-to-agent dispatch conversation', () => {
     render(
       <MemoryRouter>
         <LandingPage />
       </MemoryRouter>
     );
     expect(screen.getByText(/hey can you add stripe webhooks/i)).toBeInTheDocument();
+    expect(screen.getByText(/don't want to double-charge/i)).toBeInTheDocument();
     expect(screen.getByText(/40 tests pass, scan clean/i)).toBeInTheDocument();
-    expect(screen.getByText(/staging PR open, ready to merge/i)).toBeInTheDocument();
     expect(screen.getByText(/yep go for it/i)).toBeInTheDocument();
+    expect(screen.getByText(/DISCORD — LIVE DISPATCH/i)).toBeInTheDocument();
+  });
+
+  it('states the zero-middleman architecture claim', () => {
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+    expect(screen.getByText(/Your Accounts\. Zero Middleman\./i)).toBeInTheDocument();
+    expect(screen.getByText(/SecureAgentBase runtime: None\./i)).toBeInTheDocument();
+    expect(screen.getByText(/your factory keeps running/i)).toBeInTheDocument();
   });
 
   it('navigates to infra-setup on wizard click', () => {
@@ -53,15 +63,15 @@ describe('LandingPage', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/infra-setup');
   });
 
-  it('renders the three positioning pillars', () => {
+  it('renders the three value pillars with uniform cards', () => {
     render(
       <MemoryRouter>
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Command From Discord')).toBeInTheDocument();
-    expect(screen.getByText('Proof Before Merge')).toBeInTheDocument();
-    expect(screen.getByText(/Your Cloud, Your Keys/i)).toBeInTheDocument();
+    expect(screen.getByText(/Your Stack, Zero Middleman/i)).toBeInTheDocument();
+    expect(screen.getByText(/Any Model, No Platform Tax/i)).toBeInTheDocument();
+    expect(screen.getByText(/Command From Discord, Verify in CI/i)).toBeInTheDocument();
   });
 
   it('claims nothing the pipeline does not enforce', () => {
@@ -70,30 +80,30 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText(/agents never push straight to main/i)).toBeInTheDocument();
+    expect(screen.getByText(/agents never push to\s*main/i)).toBeInTheDocument();
   });
 
-  it('links to the source repository', () => {
+  it('renders the spec comparison table', () => {
     render(
       <MemoryRouter>
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText(/view the source/i).closest('a')).toHaveAttribute(
-      'href',
-      'https://github.com/kallhoffa/SecureAgentBase'
-    );
+    expect(screen.getByText(/Hosted Agent Clouds vs\. SecureAgentBase/i)).toBeInTheDocument();
+    expect(screen.getByText(/Vendor-hosted sandbox & credits/i)).toBeInTheDocument();
+    expect(screen.getByText(/Your own GCP VM/i)).toBeInTheDocument();
+    expect(screen.getByText(/we step out after bootstrap/i)).toBeInTheDocument();
   });
 
-  it('renders how it works section', () => {
+  it('renders how it works with the new first step', () => {
     render(
       <MemoryRouter>
         <LandingPage />
       </MemoryRouter>
     );
     expect(screen.getByText('How It Works')).toBeInTheDocument();
-    expect(screen.getByText('Bootstrap the Pipeline')).toBeInTheDocument();
-    expect(screen.getByText(/Message Your Agent/i)).toBeInTheDocument();
+    expect(screen.getByText(/Spin Up Your Cloud/i)).toBeInTheDocument();
+    expect(screen.getByText(/Add role-based access/i)).toBeInTheDocument();
     expect(screen.getByText(/Agents Build, the Pipeline Verifies/i)).toBeInTheDocument();
     expect(screen.getByText(/Approve and Ship/i)).toBeInTheDocument();
   });
@@ -104,20 +114,19 @@ describe('LandingPage', () => {
         <LandingPage />
       </MemoryRouter>
     );
-    // The instruction plaque AND the CLI block both have screws (rule 1:
-    // all code blocks get corner screws)
+    // Code blocks and plaques have corner screws
     const screws = container.querySelectorAll('.screw');
     expect(screws.length).toBeGreaterThanOrEqual(8);
 
-    // The lobby board is frosted glass (chain removed per owner feedback)
+    // Pinned cards have pushpins
+    const pins = container.querySelectorAll('.pushpin');
+    expect(pins.length).toBeGreaterThanOrEqual(5);
+
+    // The lobby board is frosted glass
     const lobbyBoard = container.querySelectorAll('.lobby-board');
     expect(lobbyBoard.length).toBe(1);
 
-    // Pinned cards have pushpins
-    const pins = container.querySelectorAll('.pushpin');
-    expect(pins.length).toBeGreaterThanOrEqual(2);
-
-    // Etched-glass labels are present
+    // Etched-glass labels
     const etch = container.querySelectorAll('[class*="etch"]');
     expect(etch.length).toBeGreaterThanOrEqual(3);
   });

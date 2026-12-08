@@ -1,4 +1,4 @@
-import { useNavigate, NavigateFunction, Link } from 'react-router';
+import { useNavigate, NavigateFunction, Link, useLocation } from 'react-router';
 import { useAuth } from './firestore-utils/auth-context';
 import { useNotification } from './firestore-utils/notification-context';
 import { useIsAdmin } from './admin/useIsAdmin';
@@ -8,13 +8,14 @@ const isAppMode = import.meta.env.VITE_APP_MODE === 'true';
 const appName = import.meta.env.VITE_APP_NAME || (isAppMode ? 'SecureAgentBase' : 'Your App');
 
 interface NavigationBarProps {
-  navigate?: NavigateFunction;
+    navigate?: NavigateFunction;
   db?: Firestore;
 }
 
 const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverride, db }) => {
   const defaultNavigate = useNavigate();
   const navigate = navigationOverride || defaultNavigate;
+  const location = useLocation();
   const { user, logout } = useAuth();
   const { addNotification } = useNotification();
   const { isAdmin } = useIsAdmin(db);
@@ -42,7 +43,7 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
               {appName}
               {isAppMode && (
                 <span className="etch ml-2 hidden sm:inline text-[10px] font-mono font-normal">
-                  v{import.meta.env.VITE_APP_VERSION || '0.1.0'}
+                  v{(import.meta.env.VITE_APP_VERSION || '0.1.0').replace(/^v/, '')}
                 </span>
               )}
             </h1>
@@ -83,6 +84,17 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
                   Logout
                 </button>
               </>
+            ) : location.pathname === '/' ? (
+              /* Landing page: GitHub link instead of auth buttons — the
+                 landing page sells the product; auth lives inside the wizard. */
+              <a
+                href="https://github.com/kallhoffa/SecureAgentBase"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="border border-[#0F766E] text-[#0F766E] hover:bg-[#0F766E] hover:text-white px-3 py-1.5 rounded-sm text-sm font-medium transition-colors"
+              >
+                GitHub
+              </a>
             ) : (
               <>
                 <button
