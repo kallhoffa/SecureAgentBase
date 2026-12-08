@@ -4831,7 +4831,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                      href={`https://${firebaseStagingData.projectId}.web.app`}
                      target="_blank"
                      rel="noopener noreferrer"
-                     className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 text-sm font-medium mt-1"
+                     className="inline-flex items-center gap-1 text-[#0F766E] hover:text-[#0D5F59] text-sm font-medium mt-1"
                    >
                      Open staging site ({firebaseStagingData.projectId}.web.app)
                      <ExternalLink size={14} />
@@ -4849,7 +4849,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     <Check size={12} className="text-green-600" />
                   </div>
                 ) : (
-                  <div className="animate-spin w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full shrink-0" />
+                  <div className="animate-spin w-5 h-5 border-2 border-[#0F766E] border-t-transparent rounded-full shrink-0" />
                 )}
                 <span className={vmInitComplete ? 'text-green-700 font-medium' : 'text-[#57534E]'}>
                   VM initialized
@@ -4864,7 +4864,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     <Check size={12} className="text-green-600" />
                   </div>
                 ) : vmInitComplete ? (
-                  <div className="animate-spin w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full shrink-0" />
+                  <div className="animate-spin w-5 h-5 border-2 border-[#0F766E] border-t-transparent rounded-full shrink-0" />
                 ) : (
                   <div className="w-5 h-5 border-2 border-[#C8D4E0] rounded-full shrink-0" />
                 )}
@@ -4884,7 +4884,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     <Check size={12} className="text-green-600" />
                   </div>
                 ) : botOnline ? (
-                  <div className="animate-spin w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full shrink-0" />
+                  <div className="animate-spin w-5 h-5 border-2 border-[#0F766E] border-t-transparent rounded-full shrink-0" />
                 ) : (
                   <div className="w-5 h-5 border-2 border-[#C8D4E0] rounded-full shrink-0" />
                 )}
@@ -4909,7 +4909,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                 href={kimakiInstallUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-sm text-sm font-medium w-fit"
+                className="flex items-center gap-2 bg-[#0F766E] hover:bg-[#0D5F59] text-white px-4 py-2 rounded-sm text-sm font-medium w-fit"
               >
                 <Bot size={18} />
                 Authorize Kimaki in Discord
