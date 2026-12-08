@@ -7,9 +7,9 @@ interface BannerProps {
 
 const Banner: React.FC<BannerProps> = ({ type, children }) => {
   const colors: Record<string, string> = {
-    localhost: 'bg-yellow-500',
-    staging: 'bg-orange-500',
-    production: 'bg-blue-600'
+    localhost: 'bg-[#D97706]',
+    staging: 'bg-[#D97706]',
+    production: 'bg-[#0F766E]'
   };
   return (
     <div className={`${colors[type]} text-center p-2 text-white font-medium fixed w-full top-0 z-[9999]`}>
