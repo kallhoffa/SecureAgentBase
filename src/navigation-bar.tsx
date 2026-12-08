@@ -16,6 +16,13 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
   const defaultNavigate = useNavigate();
   const navigate = navigationOverride || defaultNavigate;
   const location = useLocation();
+  // The environment banner (staging/localhost) is a 32px fixed strip at top-0.
+  // When it's present, the nav sits below it; otherwise flush with the viewport.
+  const needsBannerOffset =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+     window.location.hostname === '127.0.0.1' ||
+     window.location.hostname.includes('staging'));
   const { user, logout } = useAuth();
   const { addNotification } = useNotification();
   const { isAdmin } = useIsAdmin(db);
@@ -32,7 +39,7 @@ const NavigationBar: React.FC<NavigationBarProps> = ({ navigate: navigationOverr
     // The sign rail: a steel strip bolted to the top of the workshop wall.
     // It holds the labels (nav links) and the sign-out clipboard (auth).
     // The screws at each end say: permanent infrastructure, part of the building.
-    <nav className="rail-texture border-b-2 border-[#C8D4E0] fixed w-full top-0 z-50 shadow-sm">
+    <nav className={`rail-texture border-b-2 border-[#C8D4E0] fixed w-full ${needsBannerOffset ? 'top-8' : 'top-0'} z-50 shadow-sm`}>
       {/* Rail mounting screws: left and right edges */}
       <div className="max-w-6xl mx-auto px-4">
         <div className="relative flex items-center justify-between h-14">
