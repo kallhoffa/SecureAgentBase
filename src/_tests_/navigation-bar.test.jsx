@@ -17,7 +17,7 @@ vi.mock('../firestore-utils/notification-context', () => ({
 const mockNavigate = vi.fn();
 const mockAddNotification = vi.fn();
 
-const renderNav = (initialEntries = ['/']) => {
+const renderNav = (initialEntries = ['/infra-setup']) => {
   mockUseAuth.mockReturnValue({
     user: null,
     logout: vi.fn(),
@@ -63,7 +63,7 @@ describe('NavigationBar', () => {
     });
     render(
       <MemoryRouter>
-        <NavigationBar navigate={mockNavigate} />
+        <NavigationBar navigate={mockNavigate}  />
       </MemoryRouter>
     );
     expect(screen.getByText('Profile')).toBeInTheDocument();
@@ -93,7 +93,7 @@ describe('NavigationBar', () => {
     });
     render(
       <MemoryRouter>
-        <NavigationBar navigate={mockNavigate} />
+        <NavigationBar navigate={mockNavigate}  />
       </MemoryRouter>
     );
     fireEvent.click(screen.getByText('Profile'));
