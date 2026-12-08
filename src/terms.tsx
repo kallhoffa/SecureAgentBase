@@ -3,12 +3,12 @@ import { Link } from 'react-router';
 const Terms: React.FC = () => {
   return (
     <div className="container mx-auto p-4 max-w-3xl">
-      <div className="bg-white shadow-md rounded-lg p-6">
+      <div className="bg-[#FAF9F6] shadow-sm rounded-sm p-6">
         <h1 className="text-2xl font-bold mb-2">SecureAgentBase Terms of Service</h1>
-        <p className="text-gray-600 text-sm mb-6">
+        <p className="text-[#57534E] text-sm mb-6">
           Effective date: December 2026 &middot; Contact: Anthony Kallhoff &mdash;{' '}
-          <a className="text-blue-600" href="mailto:kallhoff@gmail.com">kallhoff@gmail.com</a>{' '}
-          &middot; <Link to="/privacy" className="text-blue-600">Privacy Policy</Link>
+          <a className="text-[#0F766E]" href="mailto:kallhoff@gmail.com">kallhoff@gmail.com</a>{' '}
+          &middot; <Link to="/privacy" className="text-[#0F766E]">Privacy Policy</Link>
         </p>
 
         <h2 className="text-xl font-semibold mb-3">1. Acceptance of Terms and Eligibility</h2>
@@ -18,7 +18,7 @@ const Terms: React.FC = () => {
           &ldquo;our&rdquo;) &mdash; including the website, web application, infrastructure setup wizard,
           command-line interface (<code>secureagentbase</code>), and related services (collectively, the
           &ldquo;Service&rdquo;). By accessing or using the Service, you agree to be bound by these Terms
-          and our <Link to="/privacy" className="text-blue-600">Privacy Policy</Link>. You must be at
+          and our <Link to="/privacy" className="text-[#0F766E]">Privacy Policy</Link>. You must be at
           least 18 years old (or the age of majority in your jurisdiction) to use the Service. If you use
           the Service on behalf of an organization, you represent that you have the authority to bind
           that organization to these Terms. If you do not agree, do not use the Service.
@@ -98,7 +98,7 @@ const Terms: React.FC = () => {
           Content and code you create remain yours. The underlying SecureAgentBase CLI and
           infrastructure templates are made available under the{' '}
           <a
-            className="text-blue-600"
+            className="text-[#0F766E]"
             href="https://github.com/kallhoffa/SecureAgentBase/blob/main/LICENSE"
             target="_blank"
             rel="noopener noreferrer"

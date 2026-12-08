@@ -109,9 +109,9 @@ describe('LandingPage', () => {
     const screws = container.querySelectorAll('.screw');
     expect(screws.length).toBeGreaterThanOrEqual(8);
 
-    // The hero lobby board hangs from an SVG chain (rule 2)
-    const heroChain = container.querySelectorAll('.hero-chain-svg');
-    expect(heroChain.length).toBeGreaterThanOrEqual(1);
+    // The lobby board is frosted glass (chain removed per owner feedback)
+    const lobbyBoard = container.querySelectorAll('.lobby-board');
+    expect(lobbyBoard.length).toBe(1);
 
     // Pinned cards have pushpins
     const pins = container.querySelectorAll('.pushpin');

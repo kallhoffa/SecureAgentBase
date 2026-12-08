@@ -1,7 +1,7 @@
 const About: React.FC = () => {
   return (
     <div className="container mx-auto p-4 max-w-3xl">
-      <div className="bg-white shadow-md rounded-lg p-6">
+      <div className="bg-[#FAF9F6] shadow-sm rounded-sm p-6">
         <h1 className="text-2xl font-bold mb-4">About SecureAgentBase</h1>
         <p className="mb-4">
           SecureAgentBase is a React + Firebase application framework designed for 
@@ -22,7 +22,7 @@ const About: React.FC = () => {
 
         <h2 className="text-xl font-semibold mb-3">Getting Started</h2>
         <p className="mb-4">
-          Run <code className="bg-gray-100 px-2 py-1 rounded">npm run setup</code> to configure your 
+          Run <code className="bg-[#F0EEE8] px-2 py-1 rounded">npm run setup</code> to configure your 
           Firebase project and GitHub secrets. Then open the project in your favorite 
           agentic coding tool and tell it to deploy your app!
         </p>

@@ -11,10 +11,6 @@ const LandingPage: React.FC = () => {
             The first thing you read when you walk into the workshop. */}
         <div className="max-w-3xl mx-auto mb-14 sm:mb-16">
           {/* Chains to unseen mounting above the screen */}
-          <div className="hero-chain">
-            <span className="hero-chain-svg" role="img" aria-label="Steel suspension chain"></span>
-          </div>
-
           {/* Frosted-glass lobby board */}
           <div className="lobby-board p-6 sm:p-10 text-center">
             <p className="text-sm font-semibold text-[#0F766E] mb-4">

@@ -3,12 +3,12 @@ import { Link } from 'react-router';
 const Privacy: React.FC = () => {
   return (
     <div className="container mx-auto p-4 max-w-3xl">
-      <div className="bg-white shadow-md rounded-lg p-6">
+      <div className="bg-[#FAF9F6] shadow-sm rounded-sm p-6">
         <h1 className="text-2xl font-bold mb-2">SecureAgentBase Privacy Policy</h1>
-        <p className="text-gray-600 text-sm mb-6">
+        <p className="text-[#57534E] text-sm mb-6">
           Effective date: December 2026 &middot; Contact: Anthony Kallhoff &mdash;{' '}
-          <a className="text-blue-600" href="mailto:kallhoff@gmail.com">kallhoff@gmail.com</a>{' '}
-          &middot; <Link to="/terms" className="text-blue-600">Terms of Service</Link>
+          <a className="text-[#0F766E]" href="mailto:kallhoff@gmail.com">kallhoff@gmail.com</a>{' '}
+          &middot; <Link to="/terms" className="text-[#0F766E]">Terms of Service</Link>
         </p>
 
         <p className="mb-4">
@@ -79,11 +79,11 @@ const Privacy: React.FC = () => {
         <h2 className="text-xl font-semibold mb-3">8. Your Rights and Choices</h2>
         <p className="mb-4">
           You may access, update, or delete your app data through your account settings or by emailing{' '}
-          <a className="text-blue-600" href="mailto:kallhoff@gmail.com">kallhoff@gmail.com</a>. You may
+          <a className="text-[#0F766E]" href="mailto:kallhoff@gmail.com">kallhoff@gmail.com</a>. You may
           revoke SecureAgentBase&rsquo;s access to your Google account at any time via your Google
           Account security settings (
           <a
-            className="text-blue-600"
+            className="text-[#0F766E]"
             href="https://myaccount.google.com/permissions"
             target="_blank"
             rel="noopener noreferrer"

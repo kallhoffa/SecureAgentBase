@@ -78,12 +78,12 @@ const ComposeReply: React.FC<ComposeReplyProps> = ({ db }) => {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen graph-paper flex items-center justify-center">
         <div className="text-center">
-          <p className="text-gray-600 mb-4">Please sign in to reply.</p>
+          <p className="text-[#57534E] mb-4">Please sign in to reply.</p>
           <button
             onClick={() => navigate('/login')}
-            className="bg-blue-600 text-white px-6 py-3 rounded-full font-medium hover:bg-blue-700"
+            className="bg-[#0F766E] text-white px-6 py-3 rounded-full font-medium hover:bg-[#0D5F59]"
           >
             Sign In
           </button>
@@ -94,44 +94,44 @@ const ComposeReply: React.FC<ComposeReplyProps> = ({ db }) => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      <div className="min-h-screen graph-paper flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#0F766E]"></div>
       </div>
     );
   }
 
   if (!post) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen graph-paper flex items-center justify-center">
         <div className="text-center">
-          <p className="text-gray-600">Post not found</p>
+          <p className="text-[#57534E]">Post not found</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen graph-paper">
       <div className="max-w-3xl mx-auto px-4 py-8">
         <button
           onClick={() => navigate(`/post?id=${postId}`)}
-          className="text-blue-600 hover:text-blue-700 mb-4"
+          className="text-[#0F766E] hover:text-[#0D5F59] mb-4"
         >
           ← Back to post
         </button>
 
-        <div className="bg-white rounded-lg shadow-sm p-6 mb-6">
-          <h2 className="text-sm font-medium text-gray-500 mb-1">Replying to</h2>
-          <h3 className="text-lg font-semibold text-gray-900">{post.title}</h3>
+        <div className="bg-[#FAF9F6] rounded-sm shadow-sm p-6 mb-6">
+          <h2 className="text-sm font-medium text-[#57534E] mb-1">Replying to</h2>
+          <h3 className="text-lg font-semibold text-[#1C1917]">{post.title}</h3>
         </div>
 
-        <div className="bg-white rounded-lg shadow-sm p-8">
-          <h1 className="text-2xl font-bold text-gray-900 mb-6">
+        <div className="bg-[#FAF9F6] rounded-sm shadow-sm p-8">
+          <h1 className="text-2xl font-bold text-[#1C1917] mb-6">
             Your Reply
           </h1>
 
           {error && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+            <div className="bg-red-50 border border-red-200 rounded-sm p-4 mb-6">
               <p className="text-red-600">{error}</p>
             </div>
           )}
@@ -140,7 +140,7 @@ const ComposeReply: React.FC<ComposeReplyProps> = ({ db }) => {
             <div>
               <label 
                 htmlFor="reply-content" 
-                className="block text-sm font-medium text-gray-700 mb-2"
+                className="block text-sm font-medium text-[#57534E] mb-2"
               >
                 Write your reply
               </label>
@@ -150,8 +150,8 @@ const ComposeReply: React.FC<ComposeReplyProps> = ({ db }) => {
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 required
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg 
-                         focus:ring-2 focus:ring-blue-500 focus:border-blue-500
+                className="w-full px-4 py-3 border border-[#C8D4E0] rounded-sm 
+                         focus:ring-2 focus:ring-[#0F766E] focus:border-[#0F766E]
                          placeholder-gray-400 resize-y"
                 placeholder="Share your thoughts..."
               />
@@ -161,7 +161,7 @@ const ComposeReply: React.FC<ComposeReplyProps> = ({ db }) => {
               <button
                 type="button"
                 onClick={() => navigate(`/post?id=${postId}`)}
-                className="text-gray-600 hover:text-gray-800 font-medium"
+                className="text-[#57534E] hover:text-[#1C1917] font-medium"
               >
                 Cancel
               </button>
@@ -171,7 +171,7 @@ const ComposeReply: React.FC<ComposeReplyProps> = ({ db }) => {
                 className={`px-6 py-3 rounded-full text-white font-medium
                          ${isSubmitting 
                            ? 'bg-blue-400 cursor-not-allowed' 
-                           : 'bg-blue-600 hover:bg-blue-700'
+                           : 'bg-[#0F766E] hover:bg-[#0D5F59]'
                          }`}
               >
                 {isSubmitting ? 'Submitting...' : 'Submit Reply'}
