@@ -1922,13 +1922,24 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       if (gcpConsentEmail || user?.email) {
         const operatorEmail = gcpConsentEmail || user.email;
         const saBase = `https://iam.googleapis.com/v1/projects/${targetProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}`;
-        const saPol = await fetch(`${saBase}:getIamPolicy`, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ options: { requestedPolicyVersion: 3 } })
-        });
-        if (!saPol.ok) throw new Error('Could not read the runtime SA policy to grant attach permission');
-        const saPolicy = await saPol.json();
+        // A freshly created SA can 404 ("Unknown service account") until it
+        // propagates to the IAM policy backend — retry with backoff instead
+        // of failing the wizard on a brand-new project.
+        let saPol: Response | null = null;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          saPol = await fetch(`${saBase}:getIamPolicy`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ options: { requestedPolicyVersion: 3 } })
+          });
+          if (saPol.ok) break;
+          if (saPol.status === 404 && attempt < 5) {
+            await new Promise((r) => setTimeout(r, 5000));
+            continue;
+          }
+          throw new Error('Could not read the runtime SA policy to grant attach permission');
+        }
+        const saPolicy = await (saPol as Response).json();
         const saBindings = saPolicy.bindings || [];
         const suBinding = saBindings.find((b) => b.role === 'roles/iam.serviceAccountUser');
         if (!suBinding) saBindings.push({ role: 'roles/iam.serviceAccountUser', members: [`user:${operatorEmail}`] });
