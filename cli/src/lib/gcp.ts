@@ -172,6 +172,10 @@ export async function grantRole(
 // Grants a role ON a service account resource (e.g. iam.serviceAccountUser on
 // the agent SA so a VM creator can attach it). The IAM API is used instead of
 // cloudresourcemanager because the latter only supports projects/folders.
+// A freshly created SA can 404 ("Unknown service account") for several
+// seconds until it propagates to the IAM policy backend, so the policy read
+// retries with backoff before giving up (PR #129 fixed the same lag class
+// for Firebase webApps; this is the SA-level twin).
 export async function grantRoleOnServiceAccount(
   auth: AuthClient,
   projectId: string,
@@ -180,7 +184,21 @@ export async function grantRoleOnServiceAccount(
   role: string
 ): Promise<void> {
   const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
-  const policy = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+
+  let policy: any;
+  const MAX_ATTEMPTS = 6;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    try {
+      policy = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
+      break;
+    } catch (e: any) {
+      if (attempt < MAX_ATTEMPTS - 1 && /404|NOT_FOUND|Unknown service account/i.test(e.message || '')) {
+        await new Promise((r) => setTimeout(r, 5000));
+        continue;
+      }
+      throw e;
+    }
+  }
 
   const bindings = policy.bindings || [];
   const existing = bindings.find((b: any) => b.role === role);

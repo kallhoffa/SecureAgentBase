@@ -161,4 +161,67 @@ describe('CLI fresh-project Firebase onboarding', () => {
       'fresh-proj-123.firebaseapp.com',
     ]);
   });
+
+  it('retries grantRoleOnServiceAccount while a freshly created SA propagates (404 Unknown service account)', async () => {
+    const { grantRoleOnServiceAccount } = await import('../../cli/src/lib/gcp');
+    const fetchMock = vi
+      .fn()
+      // 1. getIamPolicy -> 404: SA not yet visible to the IAM policy backend
+      .mockResolvedValueOnce(
+        jsonResponse(404, { error: { code: 404, message: 'Unknown service account', status: 'NOT_FOUND' } })
+      )
+      // 2. Retry after 5s -> still propagating
+      .mockResolvedValueOnce(
+        jsonResponse(404, { error: { code: 404, message: 'Unknown service account', status: 'NOT_FOUND' } })
+      )
+      // 3. Retry -> SA visible, policy with an existing binding
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          etag: 'etag-1',
+          bindings: [{ role: 'roles/iam.serviceAccountUser', members: ['user:other@example.com'] }],
+        })
+      )
+      // 4. setIamPolicy -> ok
+      .mockResolvedValueOnce(jsonResponse(200, { etag: 'etag-2' }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const promise = grantRoleOnServiceAccount(
+      mockAuth,
+      'fresh-proj-123',
+      'secureagent-runtime@fresh-proj-123.iam.gserviceaccount.com',
+      'user:operator@example.com',
+      'roles/iam.serviceAccountUser'
+    );
+    await vi.runAllTimersAsync();
+    await promise;
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const setBody = JSON.parse(String(fetchMock.mock.calls[3][1]?.body));
+    const su = setBody.policy.bindings.find((b: any) => b.role === 'roles/iam.serviceAccountUser');
+    expect(su.members).toContain('user:operator@example.com');
+    expect(su.members).toContain('user:other@example.com'); // etag-aware merge, not replace
+  });
+
+  it('fails grantRoleOnServiceAccount after the SA never propagates (6 attempts)', async () => {
+    const { grantRoleOnServiceAccount } = await import('../../cli/src/lib/gcp');
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(404, { error: { code: 404, message: 'Unknown service account', status: 'NOT_FOUND' } })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const promise = expect(
+      grantRoleOnServiceAccount(
+        mockAuth,
+        'fresh-proj-123',
+        'secureagent-runtime@fresh-proj-123.iam.gserviceaccount.com',
+        'user:operator@example.com',
+        'roles/iam.serviceAccountUser'
+      )
+    ).rejects.toThrow(/404|Unknown service account/i);
+    await vi.runAllTimersAsync();
+    await promise;
+
+    // 6 attempts, then gives up with the real error (fails closed)
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
 });
