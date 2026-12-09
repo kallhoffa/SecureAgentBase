@@ -69,6 +69,20 @@ class ADCAuthClient implements AuthClient {
       const client = await this.auth.getClient();
       if ('email' in client && typeof client.email === 'string') {
         this.clientEmail = client.email;
+        return this.clientEmail;
+      }
+      // User ADC (gcloud auth application-default login) produces a
+      // UserRefreshClient with no local .email property. Resolve via
+      // Google's userinfo endpoint using the Bearer header (never a query param).
+      const token = await this.getToken();
+      const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.ok) {
+        const data: any = await resp.json();
+        if (typeof data?.email === 'string' && data.email.length > 0) {
+          this.clientEmail = data.email;
+        }
       }
     } catch {
       this.clientEmail = null;

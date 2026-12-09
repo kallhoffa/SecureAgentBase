@@ -349,7 +349,28 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       const err = await resp.text().catch(() => resp.statusText);
       throw new Error(`Failed to create web app (${resp.status}): ${err}`);
     }
-    return await resp.json();
+    const op = await resp.json();
+    if (op.appId) return op;
+    if (op.done && op.response?.appId) return op.response;
+    if (op.name) {
+      for (let i = 0; i < 15; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        const opResp = await fetch(`https://firebase.googleapis.com/v1beta1/${op.name}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!opResp.ok) continue;
+        const polled = await opResp.json();
+        if (polled.error) {
+          throw new Error(`Failed to create web app: ${polled.error.message || JSON.stringify(polled.error)}`);
+        }
+        if (polled.done && polled.response?.appId) return polled.response;
+      }
+    }
+    // Fallback: list web apps and find the one just created
+    const apps = await listFirebaseWebApps(token, firebaseProjectId);
+    const match = apps.find((a) => a.displayName === displayName) || apps[0];
+    if (match?.appId) return match;
+    throw new Error(`Timed out waiting for Firebase web app "${displayName}" to provision`);
   };
 
   const getFirebaseWebAppConfig = async (token, firebaseProjectId, appId) => {
@@ -1751,8 +1772,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
     );
-    // Fail closed on an unreadable SA policy (auditor round 10): skipping
-    // the check silently leaves the manager able to impersonate the runtime SA.
+    // A 404 means this service account does not exist on the project (e.g.
+    // legacy secureagent-manager@ on a fresh project), so it has no SA-level
+    // bindings to revoke. Fail closed on every other non-OK status (403, 5xx)
+    // so an unreadable policy never silently skips TokenCreator removal.
+    if (saPolicyResp.status === 404) {
+      return;
+    }
     if (!saPolicyResp.ok) {
       throw new Error('Migration failed: could not read the runtime SA policy (' + saPolicyResp.status + ')');
     }
@@ -1782,6 +1808,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
         );
+        if (!verifyResp.ok) {
+          throw new Error('Migration failed: could not re-read the runtime SA policy (' + verifyResp.status + ')');
+        }
         const verify = await verifyResp.json();
         const survivors = (verify.bindings || []).filter(
           (b) => b.role === 'roles/iam.serviceAccountTokenCreator' &&
