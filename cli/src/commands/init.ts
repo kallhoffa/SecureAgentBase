@@ -427,8 +427,9 @@ async function stepFirebase(auth: AuthClient, config: any, _args: InitArgs): Pro
 
   const projectId = config.gcpProjectId!;
 
-  // Enable Identity Toolkit
-  info('Enabling Identity Toolkit API...');
+  // Enable Firebase Management + Identity Toolkit APIs before provisioning
+  info('Enabling Firebase and Identity Toolkit APIs...');
+  await enableApiVerified(auth, projectId, 'firebase.googleapis.com');
   await enableApi(auth, projectId, 'identitytoolkit.googleapis.com');
 
   info('Setting up staging Firebase project...');

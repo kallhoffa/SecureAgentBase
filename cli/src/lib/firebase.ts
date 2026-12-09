@@ -6,19 +6,40 @@ export async function listFirebaseProjects(auth: AuthClient): Promise<any[]> {
   return data.results || [];
 }
 
+async function pollFirebaseOperation(auth: AuthClient, opName: string): Promise<any> {
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const op = await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/${opName}`);
+    if (op.error) {
+      throw new Error(`Firebase operation failed: ${op.error.message || JSON.stringify(op.error)}`);
+    }
+    if (op.done) return op.response || op;
+  }
+  throw new Error(`Timed out waiting for Firebase operation ${opName}`);
+}
+
 export async function addFirebaseToProject(
   auth: AuthClient,
   projectId: string
 ): Promise<boolean> {
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}:addFirebase`, {
+      const res = await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}:addFirebase`, {
         method: 'POST',
       });
+      if (res?.name && !res?.done) {
+        await pollFirebaseOperation(auth, res.name);
+      }
       return true;
     } catch (e: any) {
-      if (e.message?.includes('ALREADY_EXISTS') || e.message?.includes('already exist') || e.message?.includes('INVALID_ARGUMENT')) return true;
-      if (e.message?.includes('403') && attempt < 5) {
+      if (
+        e.message?.includes('ALREADY_FIREBASE_PROJECT') ||
+        e.message?.includes('ALREADY_EXISTS') ||
+        e.message?.includes('already exist')
+      ) {
+        return true;
+      }
+      if ((e.message?.includes('403') || e.message?.includes('400')) && attempt < 5) {
         await new Promise((r) => setTimeout(r, 5000 * (attempt + 1)));
         continue;
       }
@@ -42,10 +63,20 @@ export async function createWebApp(
   displayName: string
 ): Promise<any> {
   try {
-    return await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}/webApps`, {
+    const res = await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}/webApps`, {
       method: 'POST',
       body: { displayName },
     });
+    if (res?.appId) return res;
+    if (res?.done && res?.response?.appId) return res.response;
+    if (res?.name) {
+      const resolved = await pollFirebaseOperation(auth, res.name);
+      if (resolved?.appId) return resolved;
+    }
+    const apps = await listWebApps(auth, projectId);
+    const created = apps.find((a: any) => a.displayName === displayName) || apps[0];
+    if (created?.appId) return created;
+    throw new Error(`Created Firebase web app "${displayName}" but could not determine its appId`);
   } catch (e: any) {
     if (e.message?.includes('ALREADY_EXISTS') || e.message?.includes('already exist')) {
       const apps = await listWebApps(auth, projectId);
@@ -61,7 +92,23 @@ export async function getWebAppConfig(
   projectId: string,
   appId: string
 ): Promise<Record<string, string>> {
-  return gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}/webApps/${appId}/config`);
+  if (!appId) {
+    throw new Error(`Cannot fetch Firebase SDK config: missing appId for project ${projectId}`);
+  }
+  // After creating a new web app, the config endpoint may briefly return 400/404
+  // while Firebase finishes provisioning the app.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      return await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}/webApps/${encodeURIComponent(appId)}/config`);
+    } catch (e: any) {
+      if ((e.message?.includes('(400)') || e.message?.includes('(404)')) && attempt < 5) {
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error(`Failed to fetch Firebase web app config for ${appId} after retries`);
 }
 
 export async function updateAuthDomains(
@@ -105,11 +152,17 @@ export async function setupFirebaseProject(
   // Add Firebase to the GCP project
   await addFirebaseToProject(auth, gcpProjectId);
 
-  // Wait for Firebase to be ready
-  await new Promise((r) => setTimeout(r, 5000));
-
-  // Create or find web app
-  let apps = await listWebApps(auth, gcpProjectId);
+  // Wait for Firebase webApps endpoint to become ready (retries handle propagation)
+  let apps: any[] = [];
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      apps = await listWebApps(auth, gcpProjectId);
+      break;
+    } catch (e) {
+      if (attempt >= 9) throw e;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
   let webApp = apps.find((a: any) => a.displayName === displayName);
 
   if (!webApp) {
