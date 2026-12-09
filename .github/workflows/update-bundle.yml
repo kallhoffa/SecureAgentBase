@@ -26,8 +26,8 @@ jobs:
       KIMAKI_VERSION: '1.4.0'
       GH_VERSION: '2.63.2'
       GH_SHA256: '912fdb1ca29cb005fb746fc5d2b787a289078923a29d0f9ec19a0b00272ded00'
-      NODE_VERSION: '20.18.0'
-      NODE_SHA256: '24a5d58a1d4c2903478f4b7c3cfd2eeb5cea2cae3baee11a4dc6a1fed25fec6c'
+      NODE_VERSION: '22.24.0'
+      NODE_SHA256: '041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463''
       BUN_VERSION: '1.1.42'
       BUN_SHA256: '368206c3038d8faabc63e3059eeea64c2af9c50ed0dfbfb86f64984ba69db1af'
     
@@ -78,7 +78,7 @@ jobs:
           # produces (validated: the CLI boots and parses args this way).
           docker run --rm \
             -v $(pwd):/output \
-            node:20.18.0-bullseye bash -c "
+            node:22.24.0-bullseye bash -c "
               set -euo pipefail
               mkdir /tmp/kbuild && cd /tmp/kbuild
               cp /output/bundle-lock/package.json /output/bundle-lock/package-lock.json .

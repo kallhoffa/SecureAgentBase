@@ -409,4 +409,19 @@ describe('getStartupScript', () => {
       expect(script).toContain('/dev/ttyS0');
     });
   });
+
+  describe('runtime compatibility (Node floor for kimaki)', () => {
+    // kimaki 1.4.x calls Promise.withResolvers, which only exists on Node 22+.
+    // A VM booted on Node 20 crashed at startup with
+    // "Promise.withResolvers is not a function" (kimaki.service exit 1).
+    // This pins the floor so the startup-script version cannot regress below
+    // what the pinned kimaki needs to boot.
+    it('pins a Node version >= 22 (Promise.withResolvers floor)', () => {
+      const script = getStartupScript(false);
+      const match = script.match(/^NODE_VERSION="(\d+)\.(\d+)\.(\d+)"$/m);
+      expect(match).not.toBeNull();
+      const major = Number(match![1]);
+      expect(major).toBeGreaterThanOrEqual(22);
+    });
+  });
 });
