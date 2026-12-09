@@ -207,8 +207,11 @@ GITHUB_PAT=$(fetch_sm_secret "github-pat")
 DISCORD_BOT_TOKEN=$(fetch_sm_secret "discord-bot-token")
 echo "Secrets fetched from Secret Manager: GITHUB_PAT=$([ -n "$GITHUB_PAT" ] && echo set || echo missing) DISCORD_BOT_TOKEN=$([ -n "$DISCORD_BOT_TOKEN" ] && echo set || echo missing)"
 
-# Install Node.js 20.x — pinned binary release with checksum verification
-NODE_VERSION="20.18.0"
+# Install Node.js 22.x — pinned binary release with checksum verification.
+# Node 22 minimum: kimaki 1.4.x calls Promise.withResolvers (added in Node 22);
+# booting kimaki on Node 20 crashed at startup with
+# "Promise.withResolvers is not a function" (kimaki.service exit 1).
+NODE_VERSION="22.24.0"
 NODE_TARBALL="node-v${NODE_VERSION}-linux-x64.tar.gz"
 curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/${NODE_TARBALL}" -o "/tmp/${NODE_TARBALL}" > /dev/null 2>&1 || true
 curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" -o /tmp/SHASUMS256.txt > /dev/null 2>&1 || true

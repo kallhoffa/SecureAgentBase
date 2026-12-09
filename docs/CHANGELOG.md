@@ -3,6 +3,12 @@
 Chronological record of changes. Durable rules stay in `AGENTS.md`; this file
 captures outcomes, fixes and releases.
 
+## 2026-12-09
+
+- **VM runtime**: bumped the pinned Node from `20.18.0` to `22.24.0` in the VM startup script, `scripts/build-bundle.sh`, and `.github/workflows/update-bundle.yml` (tarball SHA256 re-pinned to the official checksum). kimaki 1.4.x calls `Promise.withResolvers` — a Node 22 API — so VMs booted on Node 20 crashed at `kimaki.service` startup with `Promise.withResolvers is not a function`. Added a unit-test floor (`scripts.test.ts`) asserting the startup script pins Node ≥ 22.
+- **IAM propagation**: `grantRoleOnServiceAccount` (CLI) and the wizard's SA policy read now retry up to 6 × 5s on `404 Unknown service account` — GCP's IAM policy backend lags SA creation by seconds, which aborted fresh-project init at Step 2 (PR #131). Same propagation-lag class as the Firebase webApp fixes in PR #129.
+- **Fresh-project onboarding**: PRs #129/#130 — 404-tolerant legacy SA checks, Firebase long-running Operation polling, `listWebApps`/config retries, ADC userinfo fallback, and 8 unit tests covering the fresh-project paths e2e cannot reach.
+
 ## 2026-11-16
 
 - **Dependencies**: cleared 4 fresh advisories — cross-spawn 7.1.2 (critical command injection), react-router 8.5.3 (high; runtime dep, full suite re-run), glob 14.0.7, minimatch 11.0.10 via override (no in-range fix existed). npm audit back to 0.

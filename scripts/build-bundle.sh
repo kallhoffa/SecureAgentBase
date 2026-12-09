@@ -8,7 +8,7 @@ docker run --rm \
     set -e
     apt-get update
     apt-get install -y curl gnupg
-    NODE_VERSION="20.18.0"
+    NODE_VERSION="22.24.0"
     NODE_TARBALL="node-v${NODE_VERSION}-linux-x64.tar.gz"
     curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/${NODE_TARBALL}" -o "/tmp/${NODE_TARBALL}"
     curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" -o /tmp/SHASUMS256.txt
