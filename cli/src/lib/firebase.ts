@@ -69,7 +69,7 @@ export async function createWebApp(
     });
     if (res?.appId) return res;
     if (res?.done && res?.response?.appId) return res.response;
-    if (res?.name) {
+    if (res?.name && !res?.done) {
       const resolved = await pollFirebaseOperation(auth, res.name);
       if (resolved?.appId) return resolved;
     }
