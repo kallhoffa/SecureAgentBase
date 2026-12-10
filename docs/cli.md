@@ -64,15 +64,19 @@ confirm which build you have.
 
 ## `secureagentbase init`
 
-Runs the seven-step setup. Each step can be skipped by passing its flag.
+Runs the seven-step setup. **Steps 5 and 6 prompt for your GitHub PAT and
+Discord bot token by default (same flow as the web wizard).** Pass the tokens
+via flags or env vars to run headless, or `--no-github` / `--no-discord` to
+skip a step entirely. In a non-interactive run (CI, piped stdin) with no
+token provided, the token steps skip with a notice instead of hanging.
 
 ```
 Step 1: GCP Project       --project-id <id>
 Step 2: Service Account   --auto-sa
 Step 3: Firebase Setup    --no-firebase
 Step 4: Billing Account   --billing-account <id>
-Step 5: GitHub + OIDC     --github-pat <token>  --repo-name <name>
-Step 6: Discord Bot       --discord-token <token>  --discord-guild <id>
+Step 5: GitHub + OIDC     --github-pat <token>  --repo-name <name>  --no-github
+Step 6: Discord Bot       --discord-token <token>  --discord-guild <id>  --no-discord
 Step 7: Create VM         --no-vm  --vm-zone <zone>
 ```
 
@@ -83,14 +87,16 @@ Step 7: Create VM         --no-vm  --vm-zone <zone>
 | `--project-id <id>` | Use this GCP project instead of prompting. |
 | `--auto-sa` | Create the service account without prompting. |
 | `--no-firebase` | Skip Firebase project setup. |
+| `--no-github` | Skip GitHub + OIDC setup (the default prompt never runs). |
+| `--no-discord` | Skip Discord bot setup (the default prompt never runs). |
 | `--billing-account <id>` | Link this billing account. |
-| `--github-pat <token>` | Use this PAT instead of prompting (requires `--repo-name`). |
+| `--github-pat <token>` | Use this PAT instead of prompting (requires `--repo-name`). Prefer env `SECUREAGENTBASE_GITHUB_PAT`. |
 | `--repo-name <name>` | GitHub repo to create for the generated app. |
-| `--discord-token <token>` | Discord bot token. |
+| `--discord-token <token>` | Use this bot token instead of prompting. Prefer env `SECUREAGENTBASE_DISCORD_TOKEN`. |
 | `--discord-guild <id>` | Discord guild (server) ID. |
 | `--vm-zone <zone>` | VM zone. Default `us-central1-a`, falls back across regions. |
 | `--no-vm` | Stop after Step 6; no VM is created. |
-| `-y, --yes` | Skip confirmations. Non-interactive. **With `-y` and no `--billing-account`, `init` links your first billing account automatically** — see the note below. |
+| `-y, --yes` | Skip confirmations. Non-interactive — token steps without a provided token are skipped, not prompted. **With `-y` and no `--billing-account`, `init` links your first billing account automatically** — see the note below. |
 
 ### Non-interactive billing links (`-y`)
 

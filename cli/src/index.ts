@@ -28,10 +28,12 @@ program
   .option('--project-id <id>', 'GCP project ID (skips project selection)')
   .option('--auto-sa', 'Create service account automatically (skips SA prompt)')
   .option('--no-firebase', 'Skip Firebase setup')
+  .option('--no-github', 'Skip GitHub + OIDC setup')
+  .option('--no-discord', 'Skip Discord bot setup')
   .option('--billing-account <id>', 'Billing account ID (skips billing prompt)')
-  .option('--github-pat <token>', 'GitHub PAT (skips PAT prompt) — prefer env SECUREAGENTBASE_GITHUB_PAT')
+  .option('--github-pat <token>', 'GitHub PAT (skips the interactive prompt) — prefer env SECUREAGENTBASE_GITHUB_PAT')
   .option('--repo-name <name>', 'GitHub repo name (requires --github-pat)')
-  .option('--discord-token <token>', 'Discord bot token — prefer env SECUREAGENTBASE_DISCORD_TOKEN')
+  .option('--discord-token <token>', 'Discord bot token (skips the interactive prompt) — prefer env SECUREAGENTBASE_DISCORD_TOKEN')
   .option('--discord-guild <id>', 'Discord guild ID')
   .option('--vm-zone <zone>', 'VM zone (default: us-central1-a, falls back across regions)')
   .option('--no-vm', 'Skip VM creation')
@@ -60,6 +62,8 @@ program
         projectId: opts.projectId,
         autoSa: opts.autoSa,
         firebase: opts.firebase !== false,
+        github: opts.github !== false,
+        discord: opts.discord !== false,
         billingAccount: opts.billingAccount,
         githubPat,
         repoName: opts.repoName,
