@@ -2140,8 +2140,12 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       setError('Please enter a project name');
       return;
     }
-    const projectIdVal = newProjectName.toLowerCase().replace(/[^a-z0-9-]/g, '-').substring(0, 30);
-    
+    // GCP project IDs are globally unique across ALL of Google Cloud — a name
+    // that is not one of YOUR projects can still be owned by anyone else in
+    // the world, and the visibility preflight below cannot see those. On 409
+    // we retry once with a short random suffix instead of dead-ending.
+    let projectIdVal = newProjectName.toLowerCase().replace(/[^a-z0-9-]/g, '-').substring(0, 30);
+
     setCreatingProject(true);
     setError(null);
 
@@ -2149,7 +2153,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       const listResponse = await fetch('https://cloudresourcemanager.googleapis.com/v1/projects', {
         headers: { 'Authorization': `Bearer ${gcpAccessToken}` }
       });
-      
+
       if (listResponse.ok) {
         const listData = await listResponse.json();
         const existingProject = listData.projects?.find(p => p.projectId === projectIdVal);
@@ -2169,24 +2173,55 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         }
       }
 
-      const response = await fetch('https://cloudresourcemanager.googleapis.com/v1/projects', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${gcpAccessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          projectId: projectIdVal,
-          name: newProjectName
-        })
-      });
+      const postCreate = (id: string) =>
+        fetch('https://cloudresourcemanager.googleapis.com/v1/projects', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${gcpAccessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            projectId: id,
+            name: newProjectName
+          })
+        });
+
+      let response = await postCreate(projectIdVal);
+      let suffixedFrom = '';
+      if (response.status === 409) {
+        // ID taken somewhere in Google Cloud (possibly an invisible project) —
+        // retry once with a random suffix, keeping the user's display name.
+        // crypto.getRandomValues (not Math.random — CodeQL security context).
+        const rnd = crypto.getRandomValues(new Uint8Array(2));
+        const suffix = [rnd[0], rnd[1]].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const suffixedId = `${projectIdVal}-${suffix}`.substring(0, 30);
+        const retry = await postCreate(suffixedId);
+        if (retry.ok) {
+          suffixedFrom = projectIdVal;
+          projectIdVal = suffixedId;
+          response = retry;
+        }
+      }
 
       if (!response.ok) {
-        const err = await response.json();
+        const err = await response.json().catch(() => ({}));
         if (err.error?.code === 403 || err.error?.message?.includes('API')) {
           throw new Error('Cloud Resource Manager API not enabled. Please enable it at https://console.cloud.google.com/apis/library/cloudresourcemanager.googleapis.com');
         }
+        if (response.status === 409) {
+          throw new Error(
+            `That project ID ("${projectIdVal}") is already taken. Project IDs are globally unique across ALL of ` +
+            'Google Cloud — including projects you cannot see. Try a different name.'
+          );
+        }
         throw new Error(err.error?.message || 'Failed to create project');
+      }
+
+      if (suffixedFrom) {
+        addNotification(
+          `Project ID "${suffixedFrom}" was taken (IDs are unique across all of Google Cloud) — created "${projectIdVal}" instead.`,
+          'info'
+        );
       }
 
       const result = await response.json();
@@ -4984,6 +5019,27 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           </div>
         </div>
       )}
+
+      {/* STUCK? — where bug reports go, right in the wizard */}
+      <div className="max-w-4xl mx-auto mt-10 mb-6 p-4 bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm">
+        <p className="text-sm font-semibold text-[#1C1917] mb-1">Stuck on a step?</p>
+        <p className="text-sm text-[#57534E] leading-relaxed">
+          Copy the error message shown above, plus your browser console output (F12 → Console), and{' '}
+          <a
+            href="https://github.com/kallhoffa/SecureAgentBase/issues/new/choose"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#0F766E] hover:underline"
+          >
+            open an issue on GitHub
+          </a>
+          . Heads-up: red lines in the browser console during setup are usually expected — new
+          Google Cloud resources take a minute to propagate, so the wizard probes and retries
+          (404/409 "not found"/"already exists" lines it then recovers from). Trust the wizard's
+          own messages here over the console. VM logs from the serial panel are safe to paste too
+          — secrets are redacted by design. Just never paste tokens or PATs. We read every report.
+        </p>
+      </div>
     </div>
     </div>
   );
