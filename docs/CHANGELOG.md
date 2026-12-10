@@ -3,6 +3,12 @@
 Chronological record of changes. Durable rules stay in `AGENTS.md`; this file
 captures outcomes, fixes and releases.
 
+## 2026-12-10 (c)
+
+- **Stuck-user signposts**: the wizard now ends with a persistent "Stuck on a step?" card (copy the error + browser console, open an issue; serial logs safe to paste, tokens never) and the CLI prints a report link on every failure. Completes the feedback loop started in v1.5.42: issue template (what info to include) → landing-page link → in-product guidance at the point of failure.
+- **update-bundle pipeline**: repaired two stacked failures from the PR #132 Node bump — a doubled quote that made the workflow unparseable (every run died at trigger time; fixed in #137 with a parse-all-workflows test guard in `npm run check`) and the nonexistent `node:22.24.0-bullseye` image (Debian bullseye LTS-EOL; switched to `bookworm`, #138). First green bundle run in a day; new Node 22 bundle signed and on GCS.
+- **OG preview**: production verified byte-identical with the new `og-image.png` (hash match). Stale link previews are Discord's per-URL cache — post a cache-busting URL or wait for expiry.
+
 ## 2026-12-10 (b)
 
 - **Feedback path**: GitHub issue template (`.github/ISSUE_TEMPLATE/bug-report.md`) + a "leave a note / report a bug" link on the landing page. Policy in the template: console and VM serial logs are safe to paste (secrets are redacted by design); tokens/PATs never.

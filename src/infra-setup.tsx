@@ -4984,6 +4984,24 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           </div>
         </div>
       )}
+
+      {/* STUCK? — where bug reports go, right in the wizard */}
+      <div className="max-w-4xl mx-auto mt-10 mb-6 p-4 bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm">
+        <p className="text-sm font-semibold text-[#1C1917] mb-1">Stuck on a step?</p>
+        <p className="text-sm text-[#57534E] leading-relaxed">
+          Copy the error message shown above, plus your browser console output (F12 → Console), and{' '}
+          <a
+            href="https://github.com/kallhoffa/SecureAgentBase/issues/new/choose"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#0F766E] hover:underline"
+          >
+            open an issue on GitHub
+          </a>
+          . VM logs from the serial panel are safe to paste too — secrets are redacted by design.
+          Just never paste tokens or PATs. We read every report.
+        </p>
+      </div>
     </div>
     </div>
   );
