@@ -145,7 +145,7 @@ info "=== Phase 3: Poll Serial Output ==="
 info "Waiting for VM initialization (max 3 min)..."
 
 SERIAL_SUCCESS=false
-for i in $(seq 1 36); do
+for _ in $(seq 1 36); do
   sleep 5
   SERIAL_OUTPUT=$(gcloud compute instances get-serial-port-output "$INSTANCE_NAME" \
     --zone="$ZONE" --project="$PROJECT_ID" --port=1 2>/dev/null || echo "")

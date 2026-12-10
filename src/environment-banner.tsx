@@ -12,7 +12,7 @@ const Banner: React.FC<BannerProps> = ({ type, children }) => {
     production: 'bg-[#0F766E]'
   };
   return (
-    <div className={`${colors[type]} text-center p-2 text-white font-medium fixed w-full top-0 z-[9999]`}>
+    <div data-environment-banner="" className={`${colors[type]} text-center p-2 text-white font-medium fixed w-full top-0 z-[9999]`}>
       {children}
     </div>
   );

@@ -4,11 +4,11 @@ import { GoogleAuth } from 'google-auth-library';
 
 // Least-privilege scope policy — must stay in sync with the web wizard's SA
 // impersonation scopes (src/infra-setup.tsx, src/framework/infra-setup/api.ts).
+// cloud-platform alone covers Compute, Billing, and Storage operations; the
+// previously-listed compute/devstorage.read_write/cloud-billing.readonly
+// scopes were subsets of it and only made consent screens noisier.
 const SCOPES = [
   'https://www.googleapis.com/auth/cloud-platform',
-  'https://www.googleapis.com/auth/compute',
-  'https://www.googleapis.com/auth/devstorage.read_write',
-  'https://www.googleapis.com/auth/cloud-billing.readonly',
 ];
 
 const LOGIN_DOCS = 'https://cloud.google.com/docs/authentication/getting-started';

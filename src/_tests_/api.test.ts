@@ -8,6 +8,7 @@ import {
   smSetSecretAccess,
   smWriteSecret,
   smReadSecret,
+  fetchGoogleUserEmail,
 } from '../framework/infra-setup/api';
 
 const ok = (status: number, body: unknown) =>
@@ -390,5 +391,41 @@ describe('smReadSecret', () => {
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockResolvedValue(new Response('{"error":{"code":403,"message":"Permission denied."}}', { status: 403 }));
     await expect(smReadSecret('tok', 'projects/p-1/secrets/github-pat')).rejects.toThrow('403');
+  });
+});
+
+describe('fetchGoogleUserEmail', () => {
+  beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('resolves the consenting account email via userinfo v3', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue(ok(200, { email: 'kallhoffa@gmail.com', sub: '123' }));
+    const email = await fetchGoogleUserEmail('tok-1');
+    expect(email).toBe('kallhoffa@gmail.com');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://www.googleapis.com/oauth2/v3/userinfo');
+    // Authorization header ONLY — the endpoint CORS-fails when a JSON
+    // Content-Type header forces a preflight.
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok-1');
+    expect(Object.keys(init.headers as Record<string, string>)).toEqual(['Authorization']);
+  });
+
+  it('returns empty string when userinfo fails (never throws)', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue(empty(401));
+    await expect(fetchGoogleUserEmail('bad-token')).resolves.toBe('');
+  });
+
+  it('returns empty string when the response has no email field', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue(ok(200, { sub: '123' }));
+    await expect(fetchGoogleUserEmail('tok')).resolves.toBe('');
+  });
+
+  it('returns empty string when the fetch itself rejects (network/CORS)', async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(fetchGoogleUserEmail('tok')).resolves.toBe('');
   });
 });

@@ -14,6 +14,28 @@ export const gcpApiFetch = async (url: string, token: string, opts?: Record<stri
   return text ? JSON.parse(text) : {};
 };
 
+/**
+ * Resolve the consenting Google account's email from the GIS access token.
+ * Google Identity Services TokenResponse objects never carry an `email`
+ * field — the earlier `(response as any).email` read was always undefined,
+ * so every IAM grant silently targeted a blank member. The userinfo v3
+ * endpoint (which requires ONLY the Authorization header — passing the
+ * default Content-Type alongside triggers a CORS preflight failure) is
+ * the documented way to get the signed-in identity.
+ */
+export const fetchGoogleUserEmail = async (accessToken: string): Promise<string> => {
+  try {
+    const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!resp.ok) return '';
+    const data = await resp.json().catch(() => null);
+    return typeof data?.email === 'string' ? data.email : '';
+  } catch {
+    return '';
+  }
+};
+
 export const githubApiFetch = async (pat: string, path: string, opts?: Record<string, any>) => {
   const options = opts || {};
   const response = await fetch(`https://api.github.com${path}`, {
@@ -86,10 +108,7 @@ export const generateShortLivedToken = async (userToken: string, saEmail: string
         },
         body: JSON.stringify({
           scope: [
-            'https://www.googleapis.com/auth/cloud-platform',
-            'https://www.googleapis.com/auth/compute',
-            'https://www.googleapis.com/auth/devstorage.read_write',
-            'https://www.googleapis.com/auth/cloud-billing.readonly'
+            'https://www.googleapis.com/auth/cloud-platform'
           ],
           lifetime: '3600s'
         })
