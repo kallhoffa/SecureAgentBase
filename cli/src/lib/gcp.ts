@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import type { AuthClient } from './auth.js';
 
 export async function gcpFetch(
@@ -67,8 +66,12 @@ export async function createProjectUnique(
   } catch (e: any) {
     if (!/409|ALREADY_EXISTS|already exists/i.test(e.message || '')) throw e;
     // Cryptographic randomness: CodeQL flags Math.random() reaching API
-    // resource names as insecure — randomBytes is the standard fix.
-    const suffix = randomBytes(2).toString('hex');
+    // resource names as insecure. globalThis.crypto (WebCrypto) is default-on
+    // in Node 20+ — the CLI engines floor — and keeps this module free of
+    // node: builtins so the web test suite can import it under coverage.
+    const rnd = new Uint8Array(2);
+    (globalThis.crypto as Crypto).getRandomValues(rnd);
+    const suffix = [rnd[0], rnd[1]].map((b) => b.toString(16).padStart(2, '0')).join('');
     const suffixedId = `${projectId}-${suffix}`.substring(0, 30);
     await createProject(auth, suffixedId, displayName);
     return { projectId: suffixedId, suffixedFrom: projectId };
