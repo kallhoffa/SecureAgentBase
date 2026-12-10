@@ -4,7 +4,7 @@ import { DISCORD_INVITE_PERMISSIONS } from '../lib/discord-perms.js';
 import { AuthClient, createAuth, ensureAdc } from '../lib/auth.js';
 import {
   listProjects,
-  createProject,
+  createProjectUnique,
   getProject,
   enableApi,
   enableApiVerified,
@@ -169,14 +169,20 @@ async function stepProject(auth: AuthClient, config: any, args: InitArgs): Promi
       { type: 'input', name: 'displayName', message: 'Display name:', default: 'SecureAgentBase' },
     ]);
     info(`Creating project ${projectId}...`);
-    await createProject(auth, projectId, displayName);
+    // Project IDs are globally unique across all of Google Cloud — on 409
+    // (an invisible project already owns the ID) this retries once with a
+    // short hex suffix instead of dead-ending a fresh init.
+    const { projectId: createdId, suffixedFrom } = await createProjectUnique(auth, projectId, displayName);
+    if (suffixedFrom) {
+      info(`  ID "${suffixedFrom}" is taken (project IDs are unique across ALL of Google Cloud) — created as "${createdId}" instead`);
+    }
     for (let i = 0; i < 10; i++) {
-      const p = await getProject(auth, projectId);
+      const p = await getProject(auth, createdId);
       if (p) break;
       await new Promise((r) => setTimeout(r, 2000));
     }
-    config.gcpProjectId = projectId;
-    info(`Project ${projectId} ready`);
+    config.gcpProjectId = createdId;
+    info(`Project ${createdId} ready`);
   } else {
     config.gcpProjectId = gcpProjectId;
   }

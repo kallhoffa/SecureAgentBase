@@ -255,4 +255,45 @@ describe('CLI fresh-project Firebase onboarding', () => {
     // 6 attempts, then gives up with the real error (fails closed)
     expect(fetchMock).toHaveBeenCalledTimes(6);
   });
+
+  it('createProjectUnique retries with a hex suffix when the global ID is taken (409)', async () => {
+    const { createProjectUnique } = await import('../../cli/src/lib/gcp');
+    const fetchMock = vi
+      .fn()
+      // 1. POST create -> 409: some other Google account owns this ID
+      .mockResolvedValueOnce(
+        jsonResponse(409, { error: { code: 409, message: 'Requested entity already exists', status: 'ALREADY_EXISTS' } })
+      )
+      // 2. Suffix retry -> created
+      .mockResolvedValueOnce(jsonResponse(200, { projectId: 'common-name-1a2b' }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await createProjectUnique(mockAuth, 'common-name', 'My App');
+    expect(result.suffixedFrom).toBe('common-name');
+    expect(result.projectId).toMatch(/^common-name-[0-9a-f]{4}$/);
+    const retryBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    expect(retryBody.name).toBe('My App'); // display name unchanged
+    expect(retryBody.projectId).toBe(result.projectId);
+  });
+
+  it('createProjectUnique returns the requested ID untouched when it is free', async () => {
+    const { createProjectUnique } = await import('../../cli/src/lib/gcp');
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, { projectId: 'my-unique-proj' }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await createProjectUnique(mockAuth, 'my-unique-proj', 'My App');
+    expect(result).toEqual({ projectId: 'my-unique-proj', suffixedFrom: null });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('createProjectUnique fails closed on non-409 errors (no silent retry)', async () => {
+    const { createProjectUnique } = await import('../../cli/src/lib/gcp');
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(403, { error: { code: 403, message: 'PERMISSION_DENIED', status: 'PERMISSION_DENIED' } })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(createProjectUnique(mockAuth, 'any-proj', 'My App')).rejects.toThrow(/403|PERMISSION_DENIED/i);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

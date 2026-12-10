@@ -5,9 +5,10 @@ captures outcomes, fixes and releases.
 
 ## 2026-12-10 (c)
 
-- **Stuck-user signposts**: the wizard now ends with a persistent "Stuck on a step?" card (copy the error + browser console, open an issue; serial logs safe to paste, tokens never) and the CLI prints a report link on every failure. Completes the feedback loop started in v1.5.42: issue template (what info to include) → landing-page link → in-product guidance at the point of failure.
+- **Project-ID 409 self-heal**: GCP project IDs are globally unique across ALL of Google Cloud, so a "brand new" name can still be owned by a stranger — the wizard's visibility preflight can't see that, and create died with a raw "Requested entity already exists". Both wizard and CLI now retry once with a 4-hex suffix on the ID (display name unchanged) and tell the user; a double-409 fails closed with an explanation. 3 unit tests cover `createProjectUnique`.
+- **Stuck-user signposts**: the wizard now ends with a persistent "Stuck on a step?" card (copy the error + browser console, open an issue; serial logs safe to paste, tokens never) and the CLI prints a report link on every failure. The card also sets expectations about DevTools: red 404/409/CORS lines during setup are the wizard's own propagation probes recovering — trust the wizard UI over the console. Completes the feedback loop started in v1.5.42: issue template (what info to include) → landing-page link → in-product guidance at the point of failure.
 - **update-bundle pipeline**: repaired two stacked failures from the PR #132 Node bump — a doubled quote that made the workflow unparseable (every run died at trigger time; fixed in #137 with a parse-all-workflows test guard in `npm run check`) and the nonexistent `node:22.24.0-bullseye` image (Debian bullseye LTS-EOL; switched to `bookworm`, #138). First green bundle run in a day; new Node 22 bundle signed and on GCS.
-- **OG preview**: production verified byte-identical with the new `og-image.png` (hash match). Stale link previews are Discord's per-URL cache — post a cache-busting URL or wait for expiry.
+- **OG preview**: production verified byte-identical with the new `og-image.png` (hash match). Stale link previews are per-platform caches — LinkedIn: Post Inspector to force a re-scrape; Discord: cache-busting query string.
 
 ## 2026-12-10 (b)
 
