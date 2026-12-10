@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { AuthClient } from './auth.js';
 
 export async function gcpFetch(
@@ -65,7 +66,9 @@ export async function createProjectUnique(
     return { projectId, suffixedFrom: null };
   } catch (e: any) {
     if (!/409|ALREADY_EXISTS|already exists/i.test(e.message || '')) throw e;
-    const suffix = Math.random().toString(16).slice(2, 6);
+    // Cryptographic randomness: CodeQL flags Math.random() reaching API
+    // resource names as insecure — randomBytes is the standard fix.
+    const suffix = randomBytes(2).toString('hex');
     const suffixedId = `${projectId}-${suffix}`.substring(0, 30);
     await createProject(auth, suffixedId, displayName);
     return { projectId: suffixedId, suffixedFrom: projectId };

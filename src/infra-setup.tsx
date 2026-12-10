@@ -2191,7 +2191,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       if (response.status === 409) {
         // ID taken somewhere in Google Cloud (possibly an invisible project) —
         // retry once with a random suffix, keeping the user's display name.
-        const suffix = Math.random().toString(16).slice(2, 6);
+        // crypto.getRandomValues (not Math.random — CodeQL security context).
+        const rnd = crypto.getRandomValues(new Uint8Array(2));
+        const suffix = [rnd[0], rnd[1]].map((b) => b.toString(16).padStart(2, '0')).join('');
         const suffixedId = `${projectIdVal}-${suffix}`.substring(0, 30);
         const retry = await postCreate(suffixedId);
         if (retry.ok) {
