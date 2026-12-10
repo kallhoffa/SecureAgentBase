@@ -196,10 +196,41 @@ describe('CLI fresh-project Firebase onboarding', () => {
     await promise;
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
+    // URL-shape guard: the IAM path must carry the SA EMAIL, not a bare
+    // account name — a bare ID 404s "Unknown service account" forever.
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://iam.googleapis.com/v1/projects/fresh-proj-123/serviceAccounts/' +
+        'secureagent-runtime%40fresh-proj-123.iam.gserviceaccount.com:getIamPolicy'
+    );
     const setBody = JSON.parse(String(fetchMock.mock.calls[3][1]?.body));
     const su = setBody.policy.bindings.find((b: any) => b.role === 'roles/iam.serviceAccountUser');
     expect(su.members).toContain('user:operator@example.com');
     expect(su.members).toContain('user:other@example.com'); // etag-aware merge, not replace
+  });
+
+  it('normalizes a bare account ID to the project-scoped email in the resource path', async () => {
+    const { grantRoleOnServiceAccount } = await import('../../cli/src/lib/gcp');
+    const fetchMock = vi
+      .fn()
+      // getIamPolicy -> empty policy
+      .mockResolvedValueOnce(jsonResponse(200, { etag: 'etag-1', bindings: [] }))
+      // setIamPolicy -> ok
+      .mockResolvedValueOnce(jsonResponse(200, { etag: 'etag-2' }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    // Bare name, as init.ts used to pass before the deterministic-404 fix
+    await grantRoleOnServiceAccount(
+      mockAuth,
+      'fresh-proj-123',
+      'secureagent-runtime',
+      'user:operator@example.com',
+      'roles/iam.serviceAccountUser'
+    );
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://iam.googleapis.com/v1/projects/fresh-proj-123/serviceAccounts/' +
+        'secureagent-runtime%40fresh-proj-123.iam.gserviceaccount.com:getIamPolicy'
+    );
   });
 
   it('fails grantRoleOnServiceAccount after the SA never propagates (6 attempts)', async () => {

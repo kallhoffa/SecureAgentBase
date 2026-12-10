@@ -3,6 +3,10 @@
 Chronological record of changes. Durable rules stay in `AGENTS.md`; this file
 captures outcomes, fixes and releases.
 
+## 2026-12-10
+
+- **IAM resource IDs (deterministic 404)**: the CLI passed the bare account name (`secureagent-runtime`) where GCP's IAM resource path requires the SA's **email or numeric ID** — `grantRoleOnServiceAccount` 404'd "Unknown service account" on every attempt (propagation retries can't fix a malformed ID). Same latent bug in the legacy TokenCreator strip (`revokeSaLevelMember`), silently no-oping behind its 404-tolerant catch. Fixed by passing full emails in `init.ts` and normalizing bare IDs to `accountId@project.iam.gserviceaccount.com` inside all four SA-level helpers in `gcp.ts`; URL-shape test guards regression.
+
 ## 2026-12-09
 
 - **VM runtime**: bumped the pinned Node from `20.18.0` to `22.24.0` in the VM startup script, `scripts/build-bundle.sh`, and `.github/workflows/update-bundle.yml` (tarball SHA256 re-pinned to the official checksum). kimaki 1.4.x calls `Promise.withResolvers` — a Node 22 API — so VMs booted on Node 20 crashed at `kimaki.service` startup with `Promise.withResolvers is not a function`. Added a unit-test floor (`scripts.test.ts`) asserting the startup script pins Node ≥ 22.

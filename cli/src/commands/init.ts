@@ -242,7 +242,7 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     // mint tokens as the wizard-era SA.
     try {
       const stripped = await revokeSaLevelMember(
-        auth, projectId, 'secureagent',
+        auth, projectId, `secureagent@${projectId}.iam.gserviceaccount.com`,
         `serviceAccount:secureagent-manager@${projectId}.iam.gserviceaccount.com`,
         'roles/iam.serviceAccountTokenCreator'
       );
@@ -386,7 +386,10 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
     // SA-level policy and fail here with the actual cause instead.
     let granted = false;
     try {
-      await grantRoleOnServiceAccount(auth, projectId, runtimeAccountId, smMember(runtimeOperatorEmail), 'roles/iam.serviceAccountUser');
+      // NOTE: the IAM resource path requires the SA's EMAIL or numeric ID — a
+      // bare account name (e.g. "secureagent-runtime") 404s deterministically
+      // with "Unknown service account" on every attempt, propagation or not.
+      await grantRoleOnServiceAccount(auth, projectId, runtimeSa.email, smMember(runtimeOperatorEmail), 'roles/iam.serviceAccountUser');
       granted = true;
       info(`  Granted roles/iam.serviceAccountUser on ${runtimeSa.email} to ${runtimeOperatorEmail}`);
     } catch (e: any) {
@@ -394,12 +397,12 @@ async function stepServiceAccount(auth: AuthClient, config: any, _args: InitArgs
       // and group roles the policy read cannot see (auditor round 7).
       let alreadyHolds = false;
       try {
-        const saPolicy = await gcpGetServiceAccountPolicy(auth, projectId, runtimeAccountId);
+        const saPolicy = await gcpGetServiceAccountPolicy(auth, projectId, runtimeSa.email);
         const binding = (saPolicy.bindings || []).find((b: any) => b.role === 'roles/iam.serviceAccountUser');
         alreadyHolds = binding?.members?.includes(`user:${runtimeOperatorEmail}`) ||
           binding?.members?.includes(smMember(runtimeOperatorEmail)) || false;
         if (!alreadyHolds) {
-          alreadyHolds = await gcpCallerCanActAs(auth, projectId, runtimeAccountId);
+          alreadyHolds = await gcpCallerCanActAs(auth, projectId, runtimeSa.email);
           if (alreadyHolds) info(`  Operator holds effective actAs on ${runtimeSa.email} via an inherited role`);
         }
       } catch {
