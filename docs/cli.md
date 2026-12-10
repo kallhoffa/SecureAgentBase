@@ -93,7 +93,7 @@ Step 7: Create VM         --no-vm  --vm-zone <zone>
 | `--github-pat <token>` | Use this PAT instead of prompting (requires `--repo-name`). Prefer env `SECUREAGENTBASE_GITHUB_PAT`. |
 | `--repo-name <name>` | GitHub repo to create for the generated app. |
 | `--discord-token <token>` | Use this bot token instead of prompting. Prefer env `SECUREAGENTBASE_DISCORD_TOKEN`. |
-| `--discord-guild <id>` | Discord guild (server) ID. |
+| `--discord-guild <id>` | Discord guild (server) ID. **Optional** — blank/auto-detect: the VM auto-detects the guild at boot from the bot token, after you invite the bot. |
 | `--vm-zone <zone>` | VM zone. Default `us-central1-a`, falls back across regions. |
 | `--no-vm` | Stop after Step 6; no VM is created. |
 | `-y, --yes` | Skip confirmations. Non-interactive — token steps without a provided token are skipped, not prompted. **With `-y` and no `--billing-account`, `init` links your first billing account automatically** — see the note below. |

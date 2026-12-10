@@ -34,7 +34,7 @@ program
   .option('--github-pat <token>', 'GitHub PAT (skips the interactive prompt) — prefer env SECUREAGENTBASE_GITHUB_PAT')
   .option('--repo-name <name>', 'GitHub repo name (requires --github-pat)')
   .option('--discord-token <token>', 'Discord bot token (skips the interactive prompt) — prefer env SECUREAGENTBASE_DISCORD_TOKEN')
-  .option('--discord-guild <id>', 'Discord guild ID')
+  .option('--discord-guild <id>', 'Discord guild ID (optional — the VM auto-detects the guild at boot)')
   .option('--vm-zone <zone>', 'VM zone (default: us-central1-a, falls back across regions)')
   .option('--no-vm', 'Skip VM creation')
   .option('-y, --yes', 'Skip all confirmations (non-interactive mode)')

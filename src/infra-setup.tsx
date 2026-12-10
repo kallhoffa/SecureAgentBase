@@ -245,6 +245,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   const [githubVarUploading, setGithubVarUploading] = useState(false);
   const [githubVarUploaded, setGithubVarUploaded] = useState(false);
   const [githubRepoName, setGithubRepoName] = useState('');
+  // Editable repo name shown BEFORE the create attempt — previously the
+  // wizard silently derived `projectName || 'SecureAgentBase'` and only
+  // surfaced a name choice after a collision. Ask first, check second.
+  const [repoNameInput, setRepoNameInput] = useState('');
 
   const [firebaseProjects, setFirebaseProjects] = useState([]);
   const [loadingFirebaseProjects, setLoadingFirebaseProjects] = useState(false);
@@ -3724,6 +3728,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       Stored in Secret Manager and fetched by your VM at boot
                     </p>
                   </div>
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium text-[#57534E] mb-2">Repository name for your app:</label>
+                    <input
+                      value={repoNameInput}
+                      onChange={(e) => setRepoNameInput(e.target.value)}
+                      placeholder={projectName || 'SecureAgentBase'}
+                      className="w-full px-4 py-2 border-2 border-[#C8D4E0] rounded-sm focus:outline-none focus:border-[#0F766E]"
+                    />
+                    <p className="text-[#57534E] text-xs mt-1">
+                      The wizard creates this repo on your GitHub account. Leave blank to use{' '}
+                      <code className="bg-[#F0EEE8] px-1 rounded">{projectName || 'SecureAgentBase'}</code>.
+                      If the name is already taken, you'll choose whether to override or rename it.
+                    </p>
+                  </div>
                   {error && (
                     <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-sm text-red-700 text-sm">
                       {error}
@@ -3743,7 +3761,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                               try {
                                 const userData = await githubApiFetch(githubPat, '/user');
                                 const owner = userData.login;
-                                const desiredRepoName = projectName || 'SecureAgentBase';
+                                const desiredRepoName = repoNameInput.trim() || projectName || 'SecureAgentBase';
                                 const actualRepoName = `${owner}/${desiredRepoName}`;
                                 setGithubRepoName(actualRepoName);
                                 await saveConfig({ github_repo: actualRepoName });
@@ -4311,7 +4329,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           // Determine repo owner from PAT
                           const userData = await githubApiFetch(githubPat, '/user');
                           const owner = userData.login;
-                          const desiredRepoName = projectName || 'SecureAgentBase';
+                          const desiredRepoName = repoNameInput.trim() || projectName || 'SecureAgentBase';
 
                           // Check if repo already exists
                           const actualRepoName = `${owner}/${desiredRepoName}`;
