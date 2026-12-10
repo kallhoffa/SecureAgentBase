@@ -169,6 +169,16 @@ export async function grantRole(
   });
 }
 
+// The IAM resource path (projects/{project}/serviceAccounts/{ACCOUNT})
+// only accepts the service account's EMAIL or numeric unique ID. A bare
+// account name (e.g. "secureagent-runtime") 404s DETERMINISTICALLY with
+// "Unknown service account" — no retry can fix it. Normalize bare names
+// to the project-scoped email so no caller can hit that trap again.
+const saResource = (projectId: string, accountId: string): string => {
+  if (accountId.includes('@') || /^\d+$/.test(accountId)) return accountId;
+  return `${accountId}@${projectId}.iam.gserviceaccount.com`;
+};
+
 // Grants a role ON a service account resource (e.g. iam.serviceAccountUser on
 // the agent SA so a VM creator can attach it). The IAM API is used instead of
 // cloudresourcemanager because the latter only supports projects/folders.
@@ -183,7 +193,7 @@ export async function grantRoleOnServiceAccount(
   member: string,
   role: string
 ): Promise<void> {
-  const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
+  const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${encodeURIComponent(saResource(projectId, accountId))}`;
 
   let policy: any;
   const MAX_ATTEMPTS = 6;
@@ -656,7 +666,7 @@ export async function gcpCallerCanActAs(
   projectId: string,
   accountId: string
 ): Promise<boolean> {
-  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}:testIamPermissions`;
+  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${encodeURIComponent(saResource(projectId, accountId))}:testIamPermissions`;
   const result = await gcpFetch(auth, url, {
     method: 'POST',
     body: { permissions: ['iam.serviceAccounts.actAs'] },
@@ -672,7 +682,7 @@ export async function revokeSaLevelMember(
   member: string,
   role: string
 ): Promise<boolean> {
-  const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}`;
+  const base = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${encodeURIComponent(saResource(projectId, accountId))}`;
   for (let attempt = 0; attempt < 2; attempt++) {
     const policy: any = await gcpFetch(auth, `${base}:getIamPolicy`, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
     const bindings = policy.bindings || [];
@@ -704,6 +714,6 @@ export async function gcpGetServiceAccountPolicy(
   projectId: string,
   accountId: string
 ): Promise<{ bindings?: Array<{ role: string; members?: string[] }> }> {
-  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${accountId}:getIamPolicy`;
+  const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${encodeURIComponent(saResource(projectId, accountId))}:getIamPolicy`;
   return gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 }
