@@ -16,9 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     # Every bundle input is pinned to an exact version AND an exact SHA256.
     # Nothing here downloads a script and pipes it into a shell, and no
-    # floating tags (kimaki@latest, node:20-bullseye) are allowed: the bundle
-    # is GPG-signed, but a signature only attests to the inputs, so the inputs
-    # themselves must be reproducible (GHSA-jr35-vrjh-x8m8).
+    # floating tags (kimaki@latest, node:22-bullseye-era images) are allowed:
+    # the bundle is GPG-signed, but a signature only attests to the inputs, so
+    # the inputs themselves must be reproducible (GHSA-jr35-vrjh-x8m8).
+    # NOTE: Debian bullseye hit LTS-EOL (Aug 2026) and Node stopped publishing
+    # bullseye image variants for new releases — use the bookworm variant.
     env:
       OPENCODE_VERSION: '1.18.9'
       OPENCODE_ASSET: 'opencode-linux-x64.tar.gz'
@@ -78,7 +80,7 @@ jobs:
           # produces (validated: the CLI boots and parses args this way).
           docker run --rm \
             -v $(pwd):/output \
-            node:22.24.0-bullseye bash -c "
+            node:22.24.0-bookworm bash -c "
               set -euo pipefail
               mkdir /tmp/kbuild && cd /tmp/kbuild
               cp /output/bundle-lock/package.json /output/bundle-lock/package-lock.json .
