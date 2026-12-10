@@ -279,10 +279,25 @@ const LandingPage: React.FC = () => {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      </div>
-    </div>
+           </div>
+         </div>
+       </div>
+
+      {/* FEEDBACK RAIL: where bug reports go */}
+      <p className="text-center text-xs text-[#57534E] mt-10 pb-4">
+        Hit a snag or have a note for us?{' '}
+        <a
+          href="https://github.com/kallhoffa/SecureAgentBase/issues/new/choose"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#0F766E] hover:underline"
+        >
+          Open an issue on GitHub
+        </a>{' '}
+        — paste console logs freely; the wizard's VM logs redact every secret by design. Please never paste
+        tokens or PATs.
+      </p>
+     </div>
   );
 };
 

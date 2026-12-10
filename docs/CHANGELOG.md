@@ -3,6 +3,13 @@
 Chronological record of changes. Durable rules stay in `AGENTS.md`; this file
 captures outcomes, fixes and releases.
 
+## 2026-12-10 (b)
+
+- **Feedback path**: GitHub issue template (`.github/ISSUE_TEMPLATE/bug-report.md`) + a "leave a note / report a bug" link on the landing page. Policy in the template: console and VM serial logs are safe to paste (secrets are redacted by design); tokens/PATs never.
+- **Wizard repo naming**: the GitHub step now shows an editable **repository name field before the create attempt** (defaults to the project name) instead of silently deriving `projectName || 'SecureAgentBase'` and only offering a rename after a collision.
+- **npm README**: `cli/README.md` added — the npm package page previously showed no readme. Verified included in the published tarball.
+- **CLI Discord prompt**: the guild ID prompt now says it is **optional** and explains the VM auto-detects the server at boot (blank was always valid, but the prompt implied it was required). `--discord-guild` help + `docs/cli.md` updated to match.
+
 ## 2026-12-10
 
 - **CLI wizard parity**: `init` now **prompts for the GitHub PAT and Discord bot token by default** (interactive TTY), instead of silently skipping Steps 5/6 without flags. Tokens can still be supplied headless via `--github-pat` / `--discord-token` or their `SECUREAGENTBASE_*` env vars; new `--no-github` / `--no-discord` flags skip a step explicitly; non-interactive runs without a token skip with instructions (CI/e2e behavior preserved). Gating centralized in a tested `decideSecretStep()` helper; docs/cli.md updated.

@@ -724,10 +724,17 @@ async function stepDiscord(auth: AuthClient, config: any, args: InitArgs): Promi
         {
           type: 'input',
           name: 'guildId',
-          message: 'Discord Guild (Server) ID after inviting the bot:',
+          // OPTIONAL: the VM's boot script auto-detects the guild using the
+          // bot token (same as the web wizard) — blank is a valid answer.
+          message: 'Discord Guild (Server) ID (optional — leave blank and the VM auto-detects it after you invite the bot):',
         },
       ]);
-      config.discordGuildId = guildId;
+      if (guildId.trim()) {
+        config.discordGuildId = guildId.trim();
+      } else {
+        config.discordGuildId = '';
+        info('No guild ID entered — the VM will auto-detect the server at boot (invite the bot first).');
+      }
     }
   }
 
