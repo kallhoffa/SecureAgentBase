@@ -34,11 +34,14 @@ import { loadConfig, saveConfig, clearConfig } from '../utils/config.js';
 import { heading, info, success, warn, error, kv } from '../utils/output.js';
 import { CLIError } from '../utils/errors.js';
 import { getStartupScript } from '../lib/startup-script.js';
+import { decideSecretStep } from '../lib/secret-step.js';
 
 export interface InitArgs {
   projectId?: string;
   autoSa?: boolean;
   firebase?: boolean;
+  github?: boolean;
+  discord?: boolean;
   billingAccount?: string;
   githubPat?: string;
   repoName?: string;
@@ -49,8 +52,15 @@ export interface InitArgs {
   vm?: boolean;
 }
 
+// Wizard-parity gating for the GitHub/Discord token steps lives in
+// cli/src/lib/secret-step.ts (dependency-free, unit-tested there).
+
 export async function runInit(args: InitArgs): Promise<void> {
   heading('SecureAgentBase Init');
+
+  // Interactive = a real TTY the user can answer prompts on, and -y not
+  // passed (-y is the explicit "don't prompt me" contract).
+  const interactive = Boolean(process.stdin.isTTY) && !args.yes;
 
   // Auth (ADC-only — map #36 decision #6: no service account key support).
   // Ensure ADC up front and guide the user through `gcloud auth
@@ -79,17 +89,39 @@ export async function runInit(args: InitArgs): Promise<void> {
   await stepBilling(auth, config, args);
 
   // Step 5: GitHub + OIDC
-  if (args.githubPat) {
-    await stepGitHub(auth, config, args);
+  const githubDecision = decideSecretStep({
+    explicitSkip: args.github === false,
+    token: args.githubPat,
+    smRef: config.smSecrets?.githubPat,
+    interactive,
+  });
+  if (githubDecision === 'skip-flag') {
+    info('Skipping GitHub setup (--no-github)');
+  } else if (githubDecision === 'skip-noninteractive') {
+    info(
+      'Skipping GitHub setup (no token in this non-interactive run — pass --github-pat or the ' +
+        'SECUREAGENTBASE_GITHUB_PAT env var, or run init interactively to be prompted; --no-github silences this)'
+    );
   } else {
-    info('Skipping GitHub setup (no --github-pat provided)');
+    await stepGitHub(auth, config, args);
   }
 
   // Step 6: Discord bot
-  if (args.discordToken) {
-    await stepDiscord(auth, config, args);
+  const discordDecision = decideSecretStep({
+    explicitSkip: args.discord === false,
+    token: args.discordToken,
+    smRef: config.smSecrets?.discordBotToken,
+    interactive,
+  });
+  if (discordDecision === 'skip-flag') {
+    info('Skipping Discord setup (--no-discord)');
+  } else if (discordDecision === 'skip-noninteractive') {
+    info(
+      'Skipping Discord setup (no token in this non-interactive run — pass --discord-token or the ' +
+        'SECUREAGENTBASE_DISCORD_TOKEN env var, or run init interactively to be prompted; --no-discord silences this)'
+    );
   } else {
-    info('Skipping Discord setup (no --discord-token provided)');
+    await stepDiscord(auth, config, args);
   }
 
   // Step 7: Create VM

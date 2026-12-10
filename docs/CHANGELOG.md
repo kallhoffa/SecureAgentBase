@@ -5,6 +5,7 @@ captures outcomes, fixes and releases.
 
 ## 2026-12-10
 
+- **CLI wizard parity**: `init` now **prompts for the GitHub PAT and Discord bot token by default** (interactive TTY), instead of silently skipping Steps 5/6 without flags. Tokens can still be supplied headless via `--github-pat` / `--discord-token` or their `SECUREAGENTBASE_*` env vars; new `--no-github` / `--no-discord` flags skip a step explicitly; non-interactive runs without a token skip with instructions (CI/e2e behavior preserved). Gating centralized in a tested `decideSecretStep()` helper; docs/cli.md updated.
 - **IAM resource IDs (deterministic 404)**: the CLI passed the bare account name (`secureagent-runtime`) where GCP's IAM resource path requires the SA's **email or numeric ID** — `grantRoleOnServiceAccount` 404'd "Unknown service account" on every attempt (propagation retries can't fix a malformed ID). Same latent bug in the legacy TokenCreator strip (`revokeSaLevelMember`), silently no-oping behind its 404-tolerant catch. Fixed by passing full emails in `init.ts` and normalizing bare IDs to `accountId@project.iam.gserviceaccount.com` inside all four SA-level helpers in `gcp.ts`; URL-shape test guards regression.
 
 ## 2026-12-09
