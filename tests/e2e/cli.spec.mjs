@@ -316,7 +316,9 @@ async function main() {
   assert(r.stdout.includes('secureagent-runtime') || r.stdout.includes('secureagent-manager'), 'status shows service account');
 
   if (fullMode) {
-    assert(r.stdout.includes('github.com') || r.stdout.includes('agentbase-testing'), 'status shows GitHub repo');
+    // Exact URL match — not a bare 'github.com' substring (CodeQL
+    // incomplete-url-substring-sanitization; also a stronger assertion).
+    assert(r.stdout.includes(`github.com/${githubOwner}/${repoName}`), 'status shows GitHub repo');
   }
 
   // Test 4: Destroy (cleanup)

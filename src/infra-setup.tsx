@@ -2963,12 +2963,18 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       }
       
       const parsed = {};
+      // Property-name allowlist (CodeQL remote-property-injection: keys come
+      // from a parsed user-supplied string — never write unknown properties).
+      const ALLOWED_FIREBASE_CONFIG_KEYS = new Set([
+        'apiKey', 'authDomain', 'projectId', 'storageBucket',
+        'messagingSenderId', 'appId', 'measurementId',
+      ]);
       const keyPairs = configStr.match(/(\w+):\s*["']([^"']+)["']/g);
       if (!keyPairs) return null;
       
       keyPairs.forEach(pair => {
         const match = pair.match(/(\w+):\s*["']([^"']+)["']/);
-        if (match) {
+        if (match && ALLOWED_FIREBASE_CONFIG_KEYS.has(match[1])) {
           parsed[match[1]] = match[2];
         }
       });
