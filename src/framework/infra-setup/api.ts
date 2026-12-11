@@ -180,6 +180,35 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
   assertValidRepoName(repoFullName);
   log('Creating workload identity provider for GitHub...');
   const providerFullName = `projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
+  // GET-first (Option C review): a pre-provisioned provider with the right
+  // condition must succeed with READ-ONLY permissions. The old POST->403->
+  // PATCH path wrote policy unconditionally.
+  try {
+    const existing = await gcpApiFetch(
+      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`,
+      token
+    );
+    const expectedCondition = `assertion.repository == '${repoFullName}'`;
+    if (existing?.attributeCondition === expectedCondition) {
+      log('Provider already exists with the correct attribute condition — no write needed.');
+      return existing.name || providerFullName;
+    }
+    // Exists with a different condition: PATCH (falls through, no POST 403).
+    if (existing) {
+      log('Provider exists, updating attribute condition...');
+      await gcpApiFetch(
+        `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}?updateMask=attributeCondition`,
+        token,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ attributeCondition: expectedCondition })
+        }
+      );
+      return existing.name || providerFullName;
+    }
+  } catch {
+    // 404 = provider absent; create below.
+  }
   try {
     const provider = await gcpApiFetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers?workloadIdentityPoolProviderId=${providerId}`,
@@ -210,8 +239,17 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
     }
     return provider.name || providerFullName;
   } catch (e) {
-    // Provider already exists — PATCH its attributeCondition to match the
-    // current repo name (may differ if a UUID suffix was appended)
+    // POST failed (usually a 409 race with the bootstrap's pre-provision).
+    // Read the current condition and PATCH only when it differs.
+    const existing = await gcpApiFetch(
+      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`,
+      token
+    );
+    const expectedCondition = `assertion.repository == '${repoFullName}'`;
+    if (existing?.attributeCondition === expectedCondition) {
+      log('Provider already exists with the correct attribute condition — no write needed.');
+      return existing.name || providerFullName;
+    }
     log('Provider already exists, updating attribute condition...');
     await gcpApiFetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}?updateMask=attributeCondition`,
@@ -219,13 +257,9 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
       {
         method: 'PATCH',
         body: JSON.stringify({
-          attributeCondition: `assertion.repository == '${repoFullName}'`
+          attributeCondition: expectedCondition
         })
       }
-    );
-    const existing = await gcpApiFetch(
-      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`,
-      token
     );
     return existing.name || providerFullName;
   }
@@ -233,6 +267,20 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
 
 export const createDeployServiceAccount = async (token: string, gcpProjectId: string, accountId: string, displayName: string, log: (msg: string) => void) => {
   log(`Creating service account: ${displayName}...`);
+  // GET-before-POST (Option C review): pre-provisioned deploy SAs must
+  // succeed with read-only permissions.
+  try {
+    const existing = await gcpApiFetch(
+      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${accountId}@${gcpProjectId}.iam.gserviceaccount.com`,
+      token
+    );
+    if (existing?.email) {
+      log(`Service account already exists: ${existing.email}`);
+      return existing.email;
+    }
+  } catch {
+    // 404 = absent; create below.
+  }
   try {
     const sa = await gcpApiFetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts`,
@@ -285,37 +333,59 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
       );
 
       const bindings = policy.bindings || [];
-      const existingFirebaseAdmin = bindings.find(b => b.role === 'roles/firebase.admin');
-      const existingDatastoreOwner = bindings.find(b => b.role === 'roles/datastore.owner');
-      const existingServiceUsageConsumer = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageConsumer');
-      const existingServiceUsageAdmin = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageAdmin');
+      const MEMBER = `serviceAccount:${saEmail}`;
+      const hasRole = (role: string) => bindings.some(
+        (b: any) => b.role === role && (b.members || []).includes(MEMBER)
+      );
+      // Conditional-only presence without membership must fail closed —
+      // never add an unconditional binding beside a restricted one.
+      for (const neededRole of ['roles/firebase.admin', 'roles/datastore.owner',
+        'roles/serviceusage.serviceUsageConsumer', 'roles/serviceusage.serviceUsageAdmin']) {
+        if (!hasRole(neededRole) && bindings.some((b: any) => b.role === neededRole && b.condition)) {
+          throw new Error(
+            `Refusing to grant ${neededRole}: only CONDITIONAL bindings exist for it — ` +
+            'granting unconditionally would bypass their conditions.'
+          );
+        }
+      }
+      // Short-circuit (Option C review): pre-provisioned roles must never
+      // trigger a setIamPolicy — the runtime identity may be read-only.
+      if (hasRole('roles/firebase.admin') && hasRole('roles/datastore.owner')
+        && hasRole('roles/serviceusage.serviceUsageConsumer') && hasRole('roles/serviceusage.serviceUsageAdmin')) {
+        log(`Firebase deploy roles already bound for ${saEmail} — no write needed.`);
+        return;
+      }
+      const existingFirebaseAdmin = bindings.find(b => b.role === 'roles/firebase.admin' && !b.condition);
+      const existingDatastoreOwner = bindings.find(b => b.role === 'roles/datastore.owner' && !b.condition);
+      const existingServiceUsageConsumer = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageConsumer' && !b.condition);
+      const existingServiceUsageAdmin = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageAdmin' && !b.condition);
 
-      if (!existingFirebaseAdmin || !existingFirebaseAdmin.members.includes(`serviceAccount:${saEmail}`)) {
+      if (!existingFirebaseAdmin || !existingFirebaseAdmin.members.includes(MEMBER)) {
         if (!existingFirebaseAdmin) {
-          bindings.push({ role: 'roles/firebase.admin', members: [`serviceAccount:${saEmail}`] });
+          bindings.push({ role: 'roles/firebase.admin', members: [MEMBER] });
         } else {
-          existingFirebaseAdmin.members.push(`serviceAccount:${saEmail}`);
+          existingFirebaseAdmin.members.push(MEMBER);
         }
       }
       if (!existingDatastoreOwner || !existingDatastoreOwner.members.includes(`serviceAccount:${saEmail}`)) {
         if (!existingDatastoreOwner) {
-          bindings.push({ role: 'roles/datastore.owner', members: [`serviceAccount:${saEmail}`] });
+          bindings.push({ role: 'roles/datastore.owner', members: [MEMBER] });
         } else {
-          existingDatastoreOwner.members.push(`serviceAccount:${saEmail}`);
+          existingDatastoreOwner.members.push(MEMBER);
         }
       }
       if (!existingServiceUsageConsumer || !existingServiceUsageConsumer.members.includes(`serviceAccount:${saEmail}`)) {
         if (!existingServiceUsageConsumer) {
-          bindings.push({ role: 'roles/serviceusage.serviceUsageConsumer', members: [`serviceAccount:${saEmail}`] });
+          bindings.push({ role: 'roles/serviceusage.serviceUsageConsumer', members: [MEMBER] });
         } else {
-          existingServiceUsageConsumer.members.push(`serviceAccount:${saEmail}`);
+          existingServiceUsageConsumer.members.push(MEMBER);
         }
       }
       if (!existingServiceUsageAdmin || !existingServiceUsageAdmin.members.includes(`serviceAccount:${saEmail}`)) {
         if (!existingServiceUsageAdmin) {
-          bindings.push({ role: 'roles/serviceusage.serviceUsageAdmin', members: [`serviceAccount:${saEmail}`] });
+          bindings.push({ role: 'roles/serviceusage.serviceUsageAdmin', members: [MEMBER] });
         } else {
-          existingServiceUsageAdmin.members.push(`serviceAccount:${saEmail}`);
+          existingServiceUsageAdmin.members.push(MEMBER);
         }
       }
 
@@ -383,7 +453,7 @@ export const smEnsureSecret = async (token: string, projectId: string, secretId:
           await new Promise(r => setTimeout(r, 5000));
           continue;
         }
-        throw new Error(`Secret Manager API is not active for project ${projectId}: ${e.message}`);
+        throw new Error(`Secret Manager API is not active for project ${projectId}: ${e.message}`, { cause: e });
       }
       // 409 ALREADY_EXISTS — fetch the existing secret instead.
       if (!e.message?.includes('409')) throw e;
@@ -517,6 +587,24 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
         { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
       );
       const bindings = policy.bindings || [];
+      // Conditional-binding semantics (audit rounds 12-14): membership in
+      // ANY binding short-circuits (never re-grant); conditional-only
+      // without membership fails closed (never upgrade a restricted WIF
+      // binding to unconditional).
+      const alreadyBound = bindings.some(
+        (b: any) => b.role === 'roles/iam.workloadIdentityUser' && (b.members || []).includes(member)
+      );
+      if (alreadyBound) {
+        log(`Pool access already bound for ${repoFullName} — no write needed.`);
+        return;
+      }
+      const conditionalOnly = bindings.some((b: any) => b.role === 'roles/iam.workloadIdentityUser' && b.condition);
+      if (conditionalOnly) {
+        throw new Error(
+          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
+          'for it — granting unconditionally would bypass their repository restrictions.'
+        );
+      }
       const existing = bindings.find(b => b.role === 'roles/iam.workloadIdentityUser');
       if (!existing || !existing.members.includes(member)) {
         if (!existing) {
@@ -548,9 +636,9 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
       // in the wizard. Any non-pool error now fails cleanly; pool propagation
       // errors keep retrying above.
       if (isPoolError) {
-        throw new Error('Workload Identity Pool did not propagate after retries. Please wait a minute and try again.');
+        throw new Error('Workload Identity Pool did not propagate after retries. Please wait a minute and try again.', { cause: e });
       }
-      throw new Error(`setIamPolicy failed for ${saEmail}: ${e.message}. No fallback applied — existing bindings preserved.`);
+      throw new Error(`setIamPolicy failed for ${saEmail}: ${e.message}. No fallback applied — existing bindings preserved.`, { cause: e });
     }
   }
 };

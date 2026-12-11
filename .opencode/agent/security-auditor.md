@@ -18,7 +18,9 @@ Method rules:
 
 - **Read whole files, not just hunks.** For any diff touching
   `cli/src/`, `src/framework/infra-setup/`, `src/index.tsx`,
-  `firestore.rules`, or `shared/startup-script.sh`, open and read the
+  `src/infra-setup.tsx` (the 5000-line wizard: hunks hide the callers),
+  `firestore.rules`, `storage.rules`, `functions/` (budget-killswitch),
+  `.github/workflows/`, or `shared/startup-script.sh`, open and read the
   FULL file — the dangerous caller often sits untouched a hundred lines
   from the hunk (this is how a stale binding outlived the fix that
   should have replaced it).

@@ -145,6 +145,20 @@ export async function createServiceAccount(
   accountId: string,
   displayName: string
 ): Promise<{ email: string }> {
+  const email = `${accountId}@${projectId}.iam.gserviceaccount.com`;
+  // GET-before-POST (matches the wizard's createServiceAccountProgrammatically):
+  // a pre-created SA (trusted bootstrap provisioning) must succeed with
+  // READ-ONLY IAM permissions — the old POST-then-409 path required
+  // serviceAccounts.create even when nothing needed creating.
+  try {
+    const existing = await gcpFetch(
+      auth,
+      `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts/${encodeURIComponent(email)}`
+    );
+    if (existing?.email) return { email: existing.email };
+  } catch {
+    // 404 = absent, fall through and create.
+  }
   const url = `https://iam.googleapis.com/v1/projects/${projectId}/serviceAccounts`;
   try {
     const sa = await gcpFetch(auth, url, {
@@ -154,7 +168,6 @@ export async function createServiceAccount(
     return { email: sa.email };
   } catch (e: any) {
     if (e.message?.includes('409')) {
-      const email = `${accountId}@${projectId}.iam.gserviceaccount.com`;
       return { email };
     }
     throw e;
@@ -182,14 +195,29 @@ export async function grantRole(
   const policy = await gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 
   const bindings = policy.bindings || [];
+  // Conditional-binding semantics (audit round 14): if the member already
+  // holds the role in ANY binding — conditional or not — never re-grant
+  // (re-granting could upgrade a condition-restricted grant to an
+  // unconditional one, widening e.g. a branch-restricted WIF binding to
+  // every ref). If the role exists ONLY as conditional bindings and the
+  // member is absent, FAIL CLOSED rather than adding an unconditional
+  // binding alongside the restricted one.
+  if (bindings.some((b: any) => b.role === role && (b.members || []).includes(member))) {
+    return; // Already has the role (somewhere) — no write, no upgrade.
+  }
+  const conditionalOnly = bindings.some((b: any) => b.role === role && b.condition);
+  if (conditionalOnly) {
+    throw new Error(
+      `Refusing to grant ${role} to ${member}: the project has only CONDITIONAL ` +
+      'bindings for that role — granting unconditionally would bypass their conditions. ' +
+      'Adjust the IAM policy manually if this grant is intended.'
+    );
+  }
   const existing = bindings.find((b: any) => b.role === role);
-
   if (!existing) {
     bindings.push({ role, members: [member] });
-  } else if (!existing.members.includes(member)) {
-    existing.members.push(member);
   } else {
-    return; // Already has the role
+    existing.members.push(member);
   }
 
   const setUrl = `https://cloudresourcemanager.googleapis.com/v1/${resource}:setIamPolicy`;
@@ -241,14 +269,29 @@ export async function grantRoleOnServiceAccount(
   }
 
   const bindings = policy.bindings || [];
+  // Conditional-binding semantics (audit round 14): if the member already
+  // holds the role in ANY binding — conditional or not — never re-grant
+  // (re-granting could upgrade a condition-restricted grant to an
+  // unconditional one, widening e.g. a branch-restricted WIF binding to
+  // every ref). If the role exists ONLY as conditional bindings and the
+  // member is absent, FAIL CLOSED rather than adding an unconditional
+  // binding alongside the restricted one.
+  if (bindings.some((b: any) => b.role === role && (b.members || []).includes(member))) {
+    return; // Already has the role (somewhere) — no write, no upgrade.
+  }
+  const conditionalOnly = bindings.some((b: any) => b.role === role && b.condition);
+  if (conditionalOnly) {
+    throw new Error(
+      `Refusing to grant ${role} to ${member}: the project has only CONDITIONAL ` +
+      'bindings for that role — granting unconditionally would bypass their conditions. ' +
+      'Adjust the IAM policy manually if this grant is intended.'
+    );
+  }
   const existing = bindings.find((b: any) => b.role === role);
-
   if (!existing) {
     bindings.push({ role, members: [member] });
-  } else if (!existing.members.includes(member)) {
-    existing.members.push(member);
   } else {
-    return; // Already has the role
+    existing.members.push(member);
   }
 
   await gcpFetch(auth, `${base}:setIamPolicy`, {
@@ -380,7 +423,7 @@ export async function createVm(
             if (opNow?.error) {
               console.log(`    create operation error: ${JSON.stringify(opNow.error.errors || opNow.error).slice(0, 2000)}`);
             }
-          } catch {}
+          } catch { /* best-effort operation poll: the create error is logged above */ }
         }
         try {
           const serial = await fetchVmLogs(auth, projectId, zone, instanceName);
@@ -389,7 +432,7 @@ export async function createVm(
         } catch (e: any) {
           console.log(`    (serial console unavailable: ${e.message})`);
         }
-        try { await gcpFetch(auth, existingUrl, { method: 'DELETE' }); } catch {}
+        try { await gcpFetch(auth, existingUrl, { method: 'DELETE' }); } catch { /* best-effort teardown of the failed instance */ }
         throw new Error(`VM entered ${instance.status} state`);
       }
       if (i % 6 === 0) {
@@ -519,7 +562,7 @@ export const smEnsureSecret = async (auth: AuthClient, projectId: string, secret
           await new Promise((r) => setTimeout(r, 5000));
           continue;
         }
-        throw new Error(`Secret Manager API is not active for project ${projectId}: ${e.message}`);
+        throw new Error(`Secret Manager API is not active for project ${projectId}: ${e.message}`, { cause: e });
       }
       // 409 ALREADY_EXISTS — fetch the existing secret instead.
       if (!e.message?.includes('409')) throw e;

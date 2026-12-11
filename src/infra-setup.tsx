@@ -598,13 +598,31 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       // that owns the OAuth token); fall back to the app-auth email.
       const grantEmail = gcpConsentEmail || user?.email || '';
       if (grantEmail) {
-        addMemberToBinding(bindings, 'roles/firebase.admin', `user:${grantEmail}`);
-        await fetch(gcpApiProjectUrl(projectIdVal, 'setIamPolicy'), {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
-        });
-        await new Promise(r => setTimeout(r, 15000));
+        // Short-circuit (Option C review): pre-provisioned membership must
+        // never trigger a setIamPolicy the read-only e2e identity cannot
+        // make. Unconditional bindings only.
+        // Conditional-binding semantics (audit round 14): membership in ANY
+        // binding short-circuits; conditional-only without membership fails
+        // closed instead of adding an unconditional grant beside it.
+        const alreadyBound = bindings.some(
+          b => b.role === 'roles/firebase.admin' && (b.members || []).includes(`user:${grantEmail}`)
+        );
+        if (alreadyBound) {
+          // bound (possibly conditionally) — never re-grant
+        } else if (bindings.some(b => b.role === 'roles/firebase.admin' && b.condition)) {
+          throw new Error(
+            'Refusing to grant roles/firebase.admin: only CONDITIONAL bindings exist for it — ' +
+            'granting unconditionally would bypass their conditions.'
+          );
+        } else {
+          addMemberToBinding(bindings, 'roles/firebase.admin', `user:${grantEmail}`);
+          await fetch(gcpApiProjectUrl(projectIdVal, 'setIamPolicy'), {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
+          });
+          await new Promise(r => setTimeout(r, 15000));
+        }
       }
     }
 
@@ -674,8 +692,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     setFirebaseAutoConfigMessage('Configuring Firebase projects...');
     setError(null);
 
-    let stagingConfig = null, productionConfig = null;
-    let stagingClientId = null, productionClientId = null;
+    let stagingConfig, productionConfig;
+    let stagingClientId, productionClientId;
     try {
       if (selectedFirebaseStagingProject) {
         const stagingResult = await setupFirebaseProject(selectedFirebaseStagingProject, 'Staging');
@@ -830,7 +848,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         setError(friendly);
         // Re-throw so the caller's error box shows the actionable message
         // (the token is now null, so the in-section connect banner renders).
-        throw new Error(friendly);
+        // cause preserved: the underlying 401 lives in the console.
+        throw new Error(friendly, { cause: err });
       } else {
         setOidcSetupStep(`Failed: ${err.message}`);
         setError('OIDC setup failed: ' + err.message);
@@ -1962,7 +1981,22 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         }
         const saPolicy = await (saPol as Response).json();
         const saBindings = saPolicy.bindings || [];
-        const suBinding = saBindings.find((b) => b.role === 'roles/iam.serviceAccountUser');
+        // Conditional-binding semantics (audit round 14): membership in ANY
+        // binding short-circuits; conditional-only without membership fails
+        // closed instead of adding an unconditional grant beside it.
+        const alreadyBound = saBindings.some(
+          (b) => b.role === 'roles/iam.serviceAccountUser' && (b.members || []).includes(`user:${operatorEmail}`)
+        );
+        const conditionalOnly = !alreadyBound && saBindings.some((b) => b.role === 'roles/iam.serviceAccountUser' && b.condition);
+        if (alreadyBound) {
+          setSaAutoProgress(`Operator attach permission already bound on ${saEmail}`);
+        } else if (conditionalOnly) {
+          throw new Error(
+            'Refusing to grant roles/iam.serviceAccountUser: only CONDITIONAL bindings exist for it — ' +
+            'granting unconditionally would bypass their conditions.'
+          );
+        } else {
+        const suBinding = saBindings.find((b) => b.role === 'roles/iam.serviceAccountUser' && !b.condition);
         if (!suBinding) saBindings.push({ role: 'roles/iam.serviceAccountUser', members: [`user:${operatorEmail}`] });
         else if (!suBinding.members.includes(`user:${operatorEmail}`)) suBinding.members.push(`user:${operatorEmail}`);
         const suSet = await fetch(`${saBase}:setIamPolicy`, {
@@ -1971,6 +2005,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag, version: 3 } })
         });
         if (!suSet.ok) throw new Error('Could not grant serviceAccountUser on the runtime SA to ' + operatorEmail);
+        }
       }
 
       setSaAutoProgress('Runtime SA ready (identity-only, per-secret access)...');
@@ -2407,6 +2442,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     const e2eDiscordToken = read('__e2e_discord_token');
     const e2eDiscordGuild = read('__e2e_discord_guild');
     const e2eDiscordBotAdded = read('__e2e_discord_bot_added');
+    // NON-SECRET (Option C review): the VM-attach identity for the e2e run.
+    // Without this the wizard falls back to the DEFAULT COMPUTE SA, which
+    // the identity split forbids the e2e identity to actAs — GCE rejects
+    // the create. It is a plain email, never a credential.
+    const e2eRuntimeSa = read('__e2e_runtime_sa');
+    if (e2eRuntimeSa) {
+      setGodSaEmail(e2eRuntimeSa);
+    }
 
     if (e2eSA) {
       try {
@@ -3001,10 +3044,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       setError('Rate limit reached for Firebase setup. Try again in a minute.');
       return;
     }
-    
-    let stagingConfig = null;
-    let productionConfig = null;
-    
+    let stagingConfig;
+    let productionConfig;
     if (firebaseConfigStaging.trim()) {
       stagingConfig = parseFirebaseConfig(firebaseConfigStaging);
       if (!stagingConfig) {
@@ -3277,7 +3318,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
     setStep4Message('Storing secrets in Secret Manager...');
     log('Storing secrets in Secret Manager...');
-    let smRefs = {};
+    let smRefs;
     try {
       smRefs = await writeSecretsToSecretManager(token, log);
       if (Object.keys(smRefs).length > 0) {

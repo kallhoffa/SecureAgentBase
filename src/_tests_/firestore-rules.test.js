@@ -23,6 +23,14 @@ beforeAll(async () => {
       firestore: { rules },
     });
   } catch (err) {
+    // Fail closed in CI (invariant: no silent `if (!isReady()) return;`
+    // pass) — a green rules run without an emulator is a false green.
+    if (process.env.CI === 'true') {
+      throw new Error(
+        `Firestore emulator unavailable in CI — rules tests must fail closed: ${err.message}`,
+        { cause: err }
+      );
+    }
     console.warn('Firestore emulator not available — skipping rules tests.');
     console.warn('Install Firebase CLI emulator and run: npm run test:rules');
   }

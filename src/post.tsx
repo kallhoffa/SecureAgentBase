@@ -9,7 +9,7 @@ interface PostProps {
   db: Firestore;
 }
 
-const Post: React.FC<PostProps> = ({ db }) => {
+const PostPage: React.FC<PostProps> = ({ db }) => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const postId = searchParams.get('id');
@@ -153,4 +153,4 @@ const Post: React.FC<PostProps> = ({ db }) => {
   );
 };
 
-export default Post;
+export default PostPage;

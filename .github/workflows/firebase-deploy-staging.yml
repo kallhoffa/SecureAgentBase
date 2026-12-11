@@ -86,7 +86,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Run unit tests with coverage
         run: npm run test:ci
@@ -104,25 +104,36 @@ jobs:
 
       - name: Run mutation testing (warn only)
         continue-on-error: true
-        run: npx stryker run --reporters clear-text
+        run: ./node_modules/.bin/stryker run --reporters clear-text
         env:
           STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
 
-      - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+      - name: Install Firebase CLI (committed lockfile)
+        # Lockfile install (audit round 11): global installs and npx resolve
+        # transitive deps from the registry at install time; npm ci against
+        # scripts/ci-tools/package-lock.json installs integrity-verified
+        # versions only (tar pinned via override after the node-tar advisory
+        # chain). The locked LOCAL binary is invoked below — never npx
+        # package resolution.
+        run: npm ci --ignore-scripts --prefix scripts/ci-tools
 
-      - name: Enable required APIs on test project (best-effort)
+      - name: Enable required APIs, pre-provision e2e bindings, revoke legacy grants (enforced)
         # Only runs where the e2e rig is configured (template repo): these
         # projects belong to the template owner, and wizard-created user-app
         # repos must not touch them. E2E_SA_KEY is template-only too.
         if: vars.E2E_GCP_PROJECT_ID != ''
-        continue-on-error: true
+        # Identity split (audit round 12, mirrors the release workflow): the
+        # staging deploy SA gets ZERO roles on the E2E project; the e2e-only
+        # identity (e2e-test-runner) holds the Option C allowlist.
         env:
           E2E_SA_KEY: ${{ secrets.E2E_SA_KEY }}
         run: |
+          umask 077
+          trap 'gcloud auth revoke --all 2>/dev/null || true; rm -f /tmp/e2e-sa.json' EXIT
           printf '%s' "$E2E_SA_KEY" > /tmp/e2e-sa.json
           gcloud auth activate-service-account --key-file=/tmp/e2e-sa.json
-          for proj in agentbase-test-staging agentbase-test-production; do
+          PROJECT="${{ vars.E2E_GCP_PROJECT_ID }}"
+          for proj in "$PROJECT" "${{ vars.E2E_FIREBASE_PRODUCTION_PROJECT_ID || 'agentbase-test-production' }}"; do
             echo "=== Enabling APIs on $proj ==="
             gcloud services enable serviceusage.googleapis.com --project "$proj" 2>/dev/null || true
             gcloud services enable firestore.googleapis.com --project "$proj" 2>/dev/null || true
@@ -134,21 +145,206 @@ jobs:
             gcloud services enable cloudbilling.googleapis.com --project "$proj" 2>/dev/null || true
             gcloud services enable compute.googleapis.com --project "$proj" 2>/dev/null || true
             gcloud services enable cloudresourcemanager.googleapis.com --project "$proj" 2>/dev/null || true
+            gcloud services enable secretmanager.googleapis.com --project "$proj" 2>/dev/null || true
+            gcloud services enable iamcredentials.googleapis.com --project "$proj" 2>/dev/null || true
+            gcloud services enable cloudasset.googleapis.com --project "$proj" 2>/dev/null || true
           done
-          # Grant WIF pool admin + other roles to deploy SA (needed for CLI e2e OIDC setup)
-          # secretmanager.admin is required for the CLI's SM secret writes (slice 4, map #36)
-          # NOTE: must use vars.GCP_SA_STAGING — the deploy SA lives in the
-          # agentbase-staging project, NOT agentbase-test-staging (hardcoding
-          # the test project grants roles to a phantom SA that OIDC never uses).
+          # Option C: the e2e-only identity holds the allowlist; the staging
+          # deploy SA holds NOTHING on the test project.
+          E2E_SA="e2e-test-runner@${PROJECT}.iam.gserviceaccount.com"
           DEPLOY_SA="${{ vars.GCP_SA_STAGING }}"
-          for role in roles/iam.workloadIdentityPoolAdmin roles/iam.securityAdmin roles/serviceusage.serviceUsageAdmin roles/secretmanager.admin; do
-            gcloud projects add-iam-policy-binding "${{ vars.E2E_GCP_PROJECT_ID }}" \
-              --member="serviceAccount:${DEPLOY_SA}" \
+          for role in roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin; do
+            gcloud projects add-iam-policy-binding "$PROJECT" \
+              --member="serviceAccount:${E2E_SA}" \
               --role="${role}" 2>/dev/null || true
           done
-          gcloud auth revoke --all 2>/dev/null || true
-          rm /tmp/e2e-sa.json
-
+          # WIF pool + provider with the e2e repo condition; canonical name
+          # carries the numeric project number.
+          gcloud iam workload-identity-pools create firebase-deploy-pool \
+            --project "$PROJECT" --location=global \
+            --display-name "Firebase Deploy Pool" 2>/dev/null || true
+          TEST_POOL=$(gcloud iam workload-identity-pools describe firebase-deploy-pool \
+            --project "$PROJECT" --location=global --format='value(name)')
+          if [ -z "$TEST_POOL" ]; then
+            echo "::error::could not resolve the test-project WIF pool resource name."
+            exit 1
+          fi
+          gcloud iam workload-identity-pools providers create-oidc github-provider \
+            --project "$PROJECT" --location=global \
+            --workload-identity-pool=firebase-deploy-pool \
+            --issuer-uri="https://token.actions.githubusercontent.com" \
+            --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+            --attribute-condition="assertion.repository == '${{ github.repository_owner }}/${{ vars.E2E_GITHUB_REPO || 'agentbase-testing' }}'" \
+            2>/dev/null || true
+          for sa_id in firebase-deploy-staging firebase-deploy-prod; do
+            SA_EMAIL="${sa_id}@${PROJECT}.iam.gserviceaccount.com"
+            gcloud iam service-accounts create "$sa_id" --project "$PROJECT" \
+              --display-name "Firebase Deploy ${sa_id}" 2>/dev/null || true
+            for role in roles/firebase.admin roles/datastore.owner roles/serviceusage.serviceUsageConsumer roles/serviceusage.serviceUsageAdmin; do
+              gcloud projects add-iam-policy-binding "$PROJECT" \
+                --member="serviceAccount:${SA_EMAIL}" \
+                --role="${role}" 2>/dev/null || true
+            done
+            gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+              --member="principalSet://iam.googleapis.com/${TEST_POOL}/attribute.repository/${{ github.repository_owner }}/${{ vars.E2E_GITHUB_REPO || 'agentbase-testing' }}" \
+              --role="roles/iam.workloadIdentityUser" \
+              --project "$PROJECT" 2>/dev/null || true
+          done
+          # Cross-project WIF: the CI job re-authenticates as the e2e
+          # identity via the STAGING pool (canonical numeric path from
+          # vars.GCP_WIF_PROVIDER) and THIS repository.
+          STAGING_POOL="${{ vars.GCP_WIF_PROVIDER }}"
+          STAGING_POOL="${STAGING_POOL%/providers/*}"
+          # Dedicated provider (audit round 16): attribute.repository alone
+          # trusts EVERY workflow ref in the repo. e2e-runner-provider adds a
+          # CEL condition restricting repository AND ref (main pushes + v*
+          # release tags — the only triggers that run the e2e gate), plus a
+          # constant attribute only THIS provider mints, so the SA binding
+          # cannot be reached through the broad github-provider.
+          gcloud iam workload-identity-pools providers create-oidc e2e-runner-provider \
+            --project "${{ vars.FIREBASE_PROJECT_ID_STAGING }}" --location=global \
+            --workload-identity-pool=firebase-deploy-pool \
+            --issuer-uri="https://token.actions.githubusercontent.com" \
+            --attribute-mapping="google.subject=assertion.sub,attribute.e2e_runner='allowed'" \
+            --attribute-condition="assertion.repository == '${{ github.repository }}' && (assertion.ref.startsWith('refs/heads/main') || assertion.ref.startsWith('refs/tags/v'))" \
+            2>/dev/null || true
+          gcloud iam service-accounts add-iam-policy-binding "$E2E_SA" \
+            --member="principalSet://iam.googleapis.com/${STAGING_POOL}/attribute.e2e_runner/allowed" \
+            --role="roles/iam.workloadIdentityUser" \
+            --project "$PROJECT"
+          RUNTIME_SA="secureagent-runtime@${PROJECT}.iam.gserviceaccount.com"
+          gcloud iam service-accounts create secureagent-runtime --project "$PROJECT" \
+            --display-name "SecureAgent VM Runtime" 2>/dev/null || true
+          gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA" \
+            --member="serviceAccount:${E2E_SA}" \
+            --role="roles/iam.serviceAccountUser" \
+            --project "$PROJECT" 2>/dev/null || true
+          # Legacy revocation (audit rounds 9-13): strip EVERY project-level
+          # binding of the staging deploy SA; strip the forbidden legacy
+          # roles from the e2e identity; strip SA-level bindings of the
+          # deploy SA on the e2e/runtime SAs.
+          for role in $(gcloud projects get-iam-policy "$PROJECT" --format=json 2>/dev/null \
+              | jq -r --arg deploy "$DEPLOY_SA" '.bindings[]? | select((.members // []) | any(. == "serviceAccount:" + $deploy)) | .role'); do
+            gcloud projects remove-iam-policy-binding "$PROJECT" \
+              --member="serviceAccount:${DEPLOY_SA}" --role="${role}" >/dev/null 2>&1 || true
+          done
+          for role in roles/iam.securityAdmin roles/resourcemanager.projectIamAdmin roles/iam.serviceAccountAdmin roles/iam.roleAdmin roles/iam.workloadIdentityPoolAdmin roles/iam.serviceAccountTokenCreator roles/iam.serviceAccountUser "projects/${PROJECT}/roles/e2eProjectPolicyEditor"; do
+            gcloud projects remove-iam-policy-binding "$PROJECT" \
+              --member="serviceAccount:${E2E_SA}" --role="${role}" >/dev/null 2>&1 || true
+          done
+          for sa_email in "$E2E_SA" "$RUNTIME_SA"; do
+            for member_role in $(gcloud iam service-accounts get-iam-policy "$sa_email" --project "$PROJECT" --format=json 2>/dev/null \
+                | jq -r --arg deploy "$DEPLOY_SA" '.bindings[]? | select((.members || []) | any(. == "serviceAccount:" + $deploy)) | .role'); do
+              gcloud iam service-accounts remove-iam-policy-binding "$sa_email" \
+                --member="serviceAccount:${DEPLOY_SA}" --role="${member_role}" \
+                --project "$PROJECT" >/dev/null 2>&1 || true
+            done
+          done
+          # Fail-closed verification with the ALLOWLIST.
+          set -o pipefail
+          if ! POLICY=$(gcloud projects get-iam-policy "$PROJECT" --format=json 2>/dev/null); then
+            echo "::error::get-iam-policy failed — cannot verify the runtime identities are clean."
+            exit 1
+          fi
+          if ! echo "$POLICY" | jq empty 2>/dev/null; then
+            echo "::error::unparseable IAM policy — refusing to declare the identities clean."
+            exit 1
+          fi
+          E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin'
+          LEAK=$(echo "$POLICY" | jq -r \
+            --arg deploy "$DEPLOY_SA" --arg proj "$PROJECT" --arg allowed "$E2E_ALLOWED" '
+            ($allowed | split(" ")) as $ok
+            | .bindings[]?
+            | .role as $r
+            | .members[]?
+            | if . == "serviceAccount:" + $deploy then
+                "DEPLOY-SA LEAK (identity split — ANY role is a leak): " + $r + " -> " + .
+              elif . == "serviceAccount:e2e-test-runner@" + $proj + ".iam.gserviceaccount.com"
+                and ($ok | index($r) | not) then
+                "E2E-IDENTITY LEAK (not on the allowlist): " + $r + " -> " + .
+              else empty end
+          ')
+          if [ -n "$LEAK" ]; then
+            echo "::error::Forbidden IAM bindings survive on the runtime identities — remove them manually in GCP IAM:"
+            echo "$LEAK"
+            exit 1
+          fi
+          for sa_email in "$E2E_SA" "$RUNTIME_SA"; do
+            if ! SAPOL=$(gcloud iam service-accounts get-iam-policy "$sa_email" --project "$PROJECT" --format=json 2>/dev/null); then
+              echo "::error::SA policy read failed for $sa_email — cannot verify the identity split."
+              exit 1
+            fi
+            if ! echo "$SAPOL" | jq empty 2>/dev/null; then
+              echo "::error::unparseable SA policy for $sa_email — refusing to declare it clean."
+              exit 1
+            fi
+            if echo "$SAPOL" | jq -e --arg deploy "$DEPLOY_SA" \
+              '(.bindings[]? | select((.members || []) | any(. == "serviceAccount:" + $deploy))) != null' >/dev/null; then
+              echo "::error::the staging deploy SA still holds an SA-level binding on $sa_email."
+              exit 1
+            fi
+          done
+          # Inherited-grant verification (audit round 13): project policy
+          # reads omit org/folder/ancestor bindings — a role inherited from
+          # above survives the checks above. Policy Analyzer resolves the
+          # EFFECTIVE grants across the full ancestry; a command failure
+          # fails the job (never read as clean).
+          if ! ANALYSIS=$(gcloud asset analyze-iam-policy --project "$PROJECT" \
+              --full-resource-name="//cloudresourcemanager.googleapis.com/projects/$PROJECT" \
+              --format=json 2>/dev/null); then
+            echo "::error::Policy Analyzer unavailable — cannot verify INHERITED grants (fail closed)."
+            exit 1
+          fi
+          if ! echo "$ANALYSIS" | jq empty 2>/dev/null; then
+            echo "::error::unparseable Policy Analyzer output — refusing to declare the identities clean."
+            exit 1
+          fi
+          # Fail closed on incomplete/empty analysis (audit round 14): a
+          # legit project ALWAYS reports the identities' project-level
+          # bindings — an empty result means the query misbehaved.
+          if ! echo "$ANALYSIS" | jq -e '.mainAnalysis.analysisResults | type == "array" and length > 0' >/dev/null; then
+            echo "::error::Policy Analyzer returned no analysis results — refusing to declare the identities clean."
+            exit 1
+          fi
+          # Identity-specific ALLOWLIST (audit round 14): the e2e identity
+          # may hold only the seven Option C roles; the staging deploy SA
+          # may hold NOTHING. Any other effective/inherited role —
+          # editor, custom roles, anything — fails the job.
+          # Fail closed on incomplete exploration or analysis errors
+          # (audit round 15): a partially-explored analysis must never read
+          # as clean.
+          if ! echo "$ANALYSIS" | jq -e '(.mainAnalysis.fullyExplored // false) == true' >/dev/null; then
+            echo "::error::Policy Analyzer did not fully explore the ancestry — refusing to declare the identities clean."
+            exit 1
+          fi
+          if echo "$ANALYSIS" | jq -e '(.nonCriticalErrors // []) | length > 0' >/dev/null; then
+            echo "::error::Policy Analyzer reported errors:"
+            echo "$ANALYSIS" | jq -r '.nonCriticalErrors[]? | (.description // (. | tostring))'
+            exit 1
+          fi
+          # iamBinding is a SINGLE object per analysis result (audit round
+          # 15): reading it as an array missed every binding.
+          INHERITED=$(echo "$ANALYSIS" | jq -r \
+            --arg deploy "serviceAccount:${DEPLOY_SA}" --arg e2e "serviceAccount:${E2E_SA}" --arg allowed "$E2E_ALLOWED" '
+            ($allowed | split(" ")) as $ok
+            | .mainAnalysis.analysisResults[]?
+            | .iamBinding as $b
+            | select(($b.members // []) | any(. == $deploy or . == $e2e))
+            | ($b.role // "?") as $r
+            | (.iamBinding.attachmentPoint // .attachmentPoint // "unknown") as $ap
+            | if ($b.members | any(. == $deploy)) then
+                "DEPLOY-SA INHERITED (identity split — ANY role is a leak): " + $r + " at: " + $ap
+              elif ($ok | index($r) | not) then
+                "E2E-IDENTITY INHERITED (not on the allowlist): " + $r + " at: " + $ap
+              else empty end
+          ')
+          if [ -n "$INHERITED" ]; then
+            echo "::error::INHERITED grants found via Policy Analyzer — remove them at their source:"
+            echo "$INHERITED"
+            exit 1
+          fi
+          echo "No inherited org/folder grants on the runtime identities (Policy Analyzer verified)."
+          echo "Runtime identities verified clean (allowlist enforced; identity split holds)."
       - name: Use default hosting site for staging
         run: jq 'del(.hosting.site)' firebase.json > firebase.tmp.json && mv firebase.tmp.json firebase.json
 
@@ -157,52 +353,6 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SA_STAGING }}
-
-      - name: Grant deploy SA runtime roles (SM writes + VM creation)
-        # Only runs where the e2e rig is configured (template repo): the
-        # deploy SA grants itself roles on the E2E project so the CLI e2e can
-        # write SM secrets and attach the agent SA. Wizard-created user-app
-        # repos don't own the hardcoded template project, so this step must
-        # use the e2e project variable and be skipped entirely when the rig
-        # isn't present (otherwise deploy fails with a permission denied on
-        # getIamPolicy for the template owner's project).
-        if: vars.E2E_GCP_PROJECT_ID != ''
-        # The CLI runs as the deploy SA (ADC/WIF) and slice 4 (map #36) writes
-        # SM secrets during init; Step 7 also attaches the agent SA to the VM,
-        # which requires iam.serviceAccountUser on the SA (without it GCE
-        # rejects the create with SERVICE_ACCOUNT_ACCESS_DENIED and tears the
-        # instance down to STOPPING). The deploy SA holds projectIamAdmin on
-        # the test project, so it can bind these roles to itself; the earlier
-        # best-effort loop (e2e SA) is not a reliable source of the grants.
-        run: |
-          gcloud projects add-iam-policy-binding ${{ vars.E2E_GCP_PROJECT_ID }} \
-            --member="serviceAccount:${{ vars.GCP_SA_STAGING }}" \
-            --role="roles/secretmanager.admin"
-          gcloud projects add-iam-policy-binding ${{ vars.E2E_GCP_PROJECT_ID }} \
-            --member="serviceAccount:${{ vars.GCP_SA_STAGING }}" \
-            --role="roles/iam.serviceAccountUser"
-          # The CLI e2e runs as this deploy SA (ADC). It must be able to see
-          # that billing is already attached (billing.projectManager) or
-          # stepBilling 403s into "no billing accounts found" and Step 5 then
-          # hits BILLING_DISABLED, and it must be able to create the VM
-          # (compute.admin). The prod workflow grants both in its role loop;
-          # this staging loop lacks them — mirror them here.
-          gcloud projects add-iam-policy-binding ${{ vars.E2E_GCP_PROJECT_ID }} \
-            --member="serviceAccount:${{ vars.GCP_SA_STAGING }}" \
-            --role="roles/billing.projectManager" 2>/dev/null || \
-            echo "WARNING: could not grant roles/billing.projectManager to the deploy SA"
-          gcloud projects add-iam-policy-binding ${{ vars.E2E_GCP_PROJECT_ID }} \
-            --member="serviceAccount:${{ vars.GCP_SA_STAGING }}" \
-            --role="roles/compute.admin" 2>/dev/null || \
-            echo "WARNING: could not grant roles/compute.admin to the deploy SA"
-          # The e2e SA runs the teardown test, which lists + deletes the e2e VM
-          # with its own token. Without compute.admin the GET returns 403, the
-          # teardown silently reports "no VM found", and a leftover VM makes
-          # every later run fail VM creation with 409 alreadyExists.
-          gcloud projects add-iam-policy-binding ${{ vars.E2E_GCP_PROJECT_ID }} \
-            --member="serviceAccount:e2e-test-runner@${{ vars.E2E_GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
-            --role="roles/compute.admin" 2>/dev/null || \
-            echo "WARNING: could not grant roles/compute.admin to the e2e SA — VM teardown will not clean up leftovers"
 
       - name: Build
         run: npm run build
@@ -223,10 +373,10 @@ jobs:
           VITE_E2E: 'true'
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: ./node_modules/.bin/playwright install --with-deps chromium
 
       - name: Deploy to Firebase Staging
-        run: npx firebase-tools deploy --only hosting,firestore --project ${{ vars.FIREBASE_PROJECT_ID_STAGING }}
+        run: scripts/ci-tools/node_modules/.bin/firebase deploy --only hosting,firestore --project ${{ vars.FIREBASE_PROJECT_ID_STAGING }} # locked local binary
 
       - name: Wait for Staging Deploy
         run: |
@@ -276,20 +426,72 @@ jobs:
         # Skipped on user-app repos: smoke tests sign in with the e2e test
         # user, which only exists where the e2e harness is configured.
         if: vars.E2E_GCP_PROJECT_ID != ''
-        run: npx playwright test e2e/smoke.spec.js --retries=2
+        run: ./node_modules/.bin/playwright test e2e/smoke.spec.js --retries=2
         env:
           TEST_URL: https://${{ vars.FIREBASE_PROJECT_ID_STAGING }}.web.app
           E2E_TEST_EMAIL: e2e@${{ vars.FIREBASE_PROJECT_ID_STAGING }}.iam.gserviceaccount.com
           E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
           E2E_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY_STAGING }}
 
-      - name: Generate e2e GCP token via impersonation
+      - name: Compute e2e WIF provider (dedicated, ref-restricted)
+        run: |
+          PROVIDER="${{ vars.GCP_WIF_PROVIDER }}"
+          echo "provider=${PROVIDER%/providers/*}/providers/e2e-runner-provider" >> "$GITHUB_OUTPUT"
+        id: e2e-wif
+
+      - name: Authenticate to GCP as the e2e identity (OIDC, ref-restricted provider)
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          # Dedicated ref-restricted provider (audit round 16) — not the
+          # broad github-provider whose repository-wide principalSet any
+          # branch workflow could use.
+          workload_identity_provider: ${{ steps.e2e-wif.outputs.provider }}
+          service_account: e2e-test-runner@${{ vars.E2E_GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Verify e2e identity runtime roles (pre-provisioned by bootstrap)
+        # Read-only checks as the e2e identity (securityReviewer can read);
+        # never calls add-iam-policy-binding.
+        if: vars.E2E_GCP_PROJECT_ID != ''
+        run: |
+          set -euo pipefail
+          PROJECT="${{ vars.E2E_GCP_PROJECT_ID }}"
+          E2E_SA_ADDR="e2e-test-runner@${PROJECT}.iam.gserviceaccount.com"
+          DEPLOY_SA="${{ vars.GCP_SA_STAGING }}"
+
+          POLICY=$(gcloud projects get-iam-policy "$PROJECT" --format=json)
+          echo "$POLICY" | jq empty
+
+          # EVERY allowlisted role must actually be present (audit round 15):
+          # a failed bootstrap grant must never read as verified.
+          E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin'
+          for role in $E2E_ALLOWED; do
+            echo "$POLICY" | jq -e --arg e2e "serviceAccount:${E2E_SA_ADDR}" --arg role "$role" \
+              '(.bindings[]? | select(.role == $role and ((.members // []) | any(. == $e2e)))) != null' >/dev/null || {
+              echo "::error::${role} missing for the e2e identity — bootstrap pre-provisioning drifted."
+              exit 1
+            }
+          done
+
+          SAPOL=$(gcloud iam service-accounts get-iam-policy "secureagent-runtime@${PROJECT}.iam.gserviceaccount.com" --project "$PROJECT" --format=json)
+          echo "$SAPOL" | jq empty
+          echo "$SAPOL" | jq -e --arg e2e "serviceAccount:${E2E_SA_ADDR}" \
+            '(.bindings[]? | select(.role == "roles/iam.serviceAccountUser" and ((.members || []) | any(. == $e2e)))) != null' >/dev/null || {
+            echo "::error::SA-scoped serviceAccountUser missing on secureagent-runtime for the e2e identity — bootstrap pre-provisioning drifted."
+            exit 1
+          }
+
+          echo "$POLICY" | jq -e --arg deploy "serviceAccount:${DEPLOY_SA}" \
+            '(.bindings[]? | select((.members // []) | any(. == $deploy))) == null' >/dev/null || {
+            echo "::error::the staging deploy SA still holds roles on the E2E project — remove them in GCP IAM."
+            exit 1
+          }
+          echo "E2E identity runtime roles verified (read-only checks; identity split holds)."
+
+      - name: Generate e2e GCP token (ambient e2e identity)
         id: gen-e2e-token
         run: |
           if [ -n "${{ vars.E2E_GCP_PROJECT_ID }}" ]; then
-            TOKEN=$(gcloud auth print-access-token \
-              --impersonate-service-account="e2e-test-runner@${{ vars.E2E_GCP_PROJECT_ID }}.iam.gserviceaccount.com" 2>/dev/null || \
-              gcloud auth print-access-token 2>/dev/null || echo "")
+            TOKEN=$(gcloud auth print-access-token 2>/dev/null || echo "")
             if [ -n "$TOKEN" ]; then
               echo "::add-mask::$TOKEN"
             fi
@@ -297,7 +499,6 @@ jobs:
           else
             echo "token=" >> $GITHUB_OUTPUT
           fi
-
       - name: Remove leftover e2e Discord channels (pre-flight)
         # kimaki's `project add` on the e2e VM creates #<project> channels in
         # the guild; crashed runs leave them behind. Best-effort: only removes
@@ -320,7 +521,7 @@ jobs:
           github.event.inputs.e2e_type == 'wizard' ||
           github.event.inputs.e2e_type == 'all')
         run: |
-          npx playwright test --retries=2
+          ./node_modules/.bin/playwright test --retries=2
         env:
           TEST_URL: https://${{ vars.FIREBASE_PROJECT_ID_STAGING }}.web.app
           E2E_GCP_TOKEN: ${{ steps.gen-e2e-token.outputs.token }}
@@ -329,7 +530,6 @@ jobs:
           E2E_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY_STAGING }}
           E2E_TEST_EMAIL: e2e@agentbase-staging.iam.gserviceaccount.com
           E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
-          E2E_SA_KEY: ${{ secrets.E2E_SA_KEY }}
           E2E_GITHUB_PAT: ${{ secrets.E2E_GITHUB_PAT }}
           E2E_DISCORD_TOKEN: ${{ secrets.E2E_DISCORD_BOT_TOKEN }}
           E2E_DISCORD_BOT_ADDED: 'true'

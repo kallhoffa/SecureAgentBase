@@ -22,6 +22,15 @@ export async function addFirebaseToProject(
   auth: AuthClient,
   projectId: string
 ): Promise<boolean> {
+  // GET-before-POST (Option C): a project already added to Firebase must
+  // succeed with read-only permissions — the old POST-only path 403'd
+  // under a read-only e2e identity and retried into failure.
+  try {
+    const existing = await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}`);
+    if (existing) return true;
+  } catch {
+    // 404 = not yet a Firebase project; fall through to addFirebase.
+  }
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
       const res = await gcpFetch(auth, `https://firebase.googleapis.com/v1beta1/projects/${projectId}:addFirebase`, {
@@ -124,6 +133,11 @@ export async function updateAuthDomains(
 
     const existing = config.authorizedDomains || [];
     const merged = [...new Set([...existing, ...domains])];
+
+    // Short-circuit when the domains are already correct (Option C): the
+    // PATCH is a policy write a read-only identity cannot make, and it is
+    // unnecessary when the desired state already holds (matches the wizard).
+    if (merged.length === existing.length) return;
 
     await gcpFetch(
       auth,

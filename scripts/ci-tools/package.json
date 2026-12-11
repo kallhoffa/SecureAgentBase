@@ -1,0 +1,15 @@
+{
+  "name": "secureagentbase-ci-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CI-only tool installs pinned by committed lockfile (audit round 11): global installs and npx resolve transitively from the registry at install time; npm ci against this lockfile installs integrity-verified dependencies only.",
+  "dependencies": {
+    "firebase-tools": "15.39.0",
+    "@firebase/rules-unit-testing": "5.0.1",
+    "firebase": "12.19.0"
+  },
+  "overrides": {
+    "tar": "^8.1.7",
+    "@grpc/grpc-js": "^1.14.0"
+  }
+}

@@ -1,13 +1,37 @@
 import { CloudEventsFunction } from '@google-cloud/functions-framework';
-import { Compute } from '@google-cloud/compute';
-import { Run } from '@google-cloud/run';
 
 const BILLING_THRESHOLD_DOLLARS = parseFloat(process.env.BILLING_THRESHOLD) || 1.0;
 const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
 const PROJECT_ID = process.env.GCP_PROJECT;
 
-const compute = new Compute();
-const run = new Run();
+// Auth: the function's runtime service account, resolved via the metadata
+// server. Deliberately NO @google-cloud client libraries — their pinned
+// versions dragged in 21 known vulnerabilities (13 high, 1 critical,
+// protobufjs/gax chains), and everything this function does is four REST
+// calls on a budget-alert cadence.
+const getToken = async () => {
+  // The GCP metadata server is http-only BY DESIGN: a link-local endpoint
+  // (metadata.google.internal, 169.254.169.254) reachable only from inside
+  // the VM/Cloud Function runtime — Google's own clients query it over
+  // plain HTTP; TLS would be rejected. Inline suppression (a nosemgrep
+  // comment on a separate line is not honored by the engine):
+  const resp = await fetch( // nosemgrep: unencrypted-request
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+    { headers: { 'Metadata-Flavor': 'Google' } }
+  );
+  if (!resp.ok) throw new Error(`metadata token fetch failed: HTTP ${resp.status}`);
+  const data = await resp.json();
+  return data.access_token;
+};
+
+const gcpFetch = async (url, token, init = {}) => {
+  const resp = await fetch(url, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
+  });
+  if (!resp.ok) throw new Error(`${init.method || 'GET'} ${url} failed: HTTP ${resp.status}`);
+  return resp.status === 204 ? null : resp.json().catch(() => null);
+};
 
 async function notifyDiscord(message) {
   if (!DISCORD_WEBHOOK_URL) {
@@ -27,39 +51,59 @@ async function notifyDiscord(message) {
   }
 }
 
-async function terminateCloudRunServices() {
+async function terminateCloudRunServices(token) {
   console.log('Terminating Cloud Run services...');
-  
+
   try {
-    const [services] = await run.getServices({ parent: `projects/${PROJECT_ID}/locations/-` });
-    
-    for (const service of services) {
-      if (service.name.includes('secureagent')) {
-        console.log(`Deleting service: ${service.name}`);
-        await run.deleteService(service.name);
+    // Paginated: follow nextPageToken so a large project loses no services.
+    let pageToken = '';
+    do {
+      const url = `https://run.googleapis.com/v1/projects/${PROJECT_ID}/locations/-/services` +
+        (pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : '');
+      const data = await gcpFetch(url, token);
+      for (const service of data?.items || []) {
+        if ((service.metadata?.name || '').includes('secureagent')) {
+          console.log(`Deleting service: ${service.metadata.name}`);
+          await gcpFetch(`https://run.googleapis.com/v1/${service.metadata.name}`, token, { method: 'DELETE' });
+        }
       }
-    }
+      pageToken = data?.nextPageToken || '';
+    } while (pageToken);
     console.log('Cloud Run services terminated');
   } catch (error) {
     console.error('Error terminating Cloud Run:', error);
   }
 }
 
-async function stopVMs() {
+async function stopVMs(token) {
   console.log('Stopping VMs...');
 
   try {
-    const [vms] = await compute.getInstances({ project: PROJECT_ID, zone: '-' });
-
-    for (const vm of vms) {
-      // Killswitch coverage for every VM identity this repo provisions:
-      // kimaki (the agent VM) and secureagent-manager / secureagent-* —
-      // the historical VM names. `secureagent` alone matches all of them.
-      if (vm.name.includes('kimaki') || vm.name.includes('secureagent') || vm.name.includes('brain')) {
-        console.log(`Stopping VM: ${vm.name}`);
-        await compute.zone(vm.zone).instances().stop({ instance: vm.name });
+    // Paginated: the aggregated list splits by zone; a multi-zone project
+    // must be fully walked or matching billable VMs survive the killswitch.
+    let pageToken = '';
+    do {
+      const url = `https://compute.googleapis.com/compute/v1/projects/${PROJECT_ID}/aggregated/instances` +
+        (pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : '');
+      const data = await gcpFetch(url, token);
+      for (const [, zoneData] of Object.entries(data?.items || {})) {
+        for (const vm of zoneData.instances || []) {
+          // Killswitch coverage for every VM identity this repo provisions:
+          // kimaki (the agent VM) and secureagent-manager / secureagent-* —
+          // the historical VM names. `secureagent` alone matches all of them.
+          if (vm.name.includes('kimaki') || vm.name.includes('secureagent') || vm.name.includes('brain')) {
+            console.log(`Stopping VM: ${vm.name}`);
+            const zone = vm.zone.split('/').pop();
+            await gcpFetch(
+              `https://compute.googleapis.com/compute/v1/projects/${PROJECT_ID}/zones/${zone}/instances/${vm.name}/stop`,
+              token,
+              { method: 'POST' }
+            );
+          }
+        }
       }
-    }
+      pageToken = data?.nextPageToken || '';
+    } while (pageToken);
     console.log('VMs stopped');
   } catch (error) {
     console.error('Error stopping VMs:', error);
@@ -69,11 +113,8 @@ async function stopVMs() {
 async function disableGCPBilling() {
   // Stop-only by design: programmatically DETACHING a billing account
   // requires owner-level credentials the killswitch must never hold, and
-  // a mistaken detach is far harder to recover than a stopped VM. The old
-  // pubsub.topic('billing-info').publish() stub published to a topic
-  // nobody consumed — it logged "Billing has been disabled" while doing
-  // nothing, which is worse than not claiming it. VMs are stopped, the
-  // Discord webhook fires, and a human decides about billing.
+  // a mistaken detach is far harder to recover than a stopped VM. VMs are
+  // stopped, the Discord webhook fires, and a human decides about billing.
   console.log('Billing untouched (stop-only killswitch) — VM stop is the enforcement.');
 }
 
@@ -106,8 +147,9 @@ export const budgetKillswitch = CloudEventsFunction(async (cloudevent) => {
         `Executing safety measures...`
       );
 
-      await terminateCloudRunServices();
-      await stopVMs();
+      const token = await getToken();
+      await terminateCloudRunServices(token);
+      await stopVMs(token);
 
       await notifyDiscord(
         `✅ **Killswitch Complete**\n` +
@@ -117,13 +159,15 @@ export const budgetKillswitch = CloudEventsFunction(async (cloudevent) => {
       );
 
       await disableGCPBilling();
-
     } else {
-      console.log(`Budget OK: $${costAmount} < $${budgetAmount}`);
+      console.log('Budget threshold not exceeded. No action taken.');
     }
-
   } catch (error) {
-    console.error('Killswitch error:', error);
-    await notifyDiscord(`❌ Killswitch error: ${error.message}`);
+    console.error('Error processing budget alert:', error);
+    await notifyDiscord(
+      `⚠️ **Budget Killswitch Error**\n` +
+      `The killswitch triggered but hit an error — manual review required.\n` +
+      `\`${error.message}\``
+    );
   }
 });

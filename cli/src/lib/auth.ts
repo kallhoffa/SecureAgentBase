@@ -3,12 +3,13 @@ import * as readline from 'node:readline';
 import { GoogleAuth } from 'google-auth-library';
 
 // Least-privilege scope policy — must stay in sync with the web wizard's SA
-// impersonation scopes (src/infra-setup.tsx, src/framework/infra-setup/api.ts).
-// cloud-platform alone covers Compute, Billing, and Storage operations; the
-// previously-listed compute/devstorage.read_write/cloud-billing.readonly
-// scopes were subsets of it and only made consent screens noisier.
+// impersonation scopes (src/infra-setup.tsx, src/framework/infra-setup/api.ts)
+// for cloud-platform; the extra userinfo.email scope is CLI-only: the
+// getClientEmail() userinfo fallback needs it on impersonated tokens (the
+// wizard resolves the consent email from the user's own token instead).
 const SCOPES = [
   'https://www.googleapis.com/auth/cloud-platform',
+  'https://www.googleapis.com/auth/userinfo.email',
 ];
 
 const LOGIN_DOCS = 'https://cloud.google.com/docs/authentication/getting-started';
@@ -67,9 +68,19 @@ class ADCAuthClient implements AuthClient {
     if (this.clientEmail) return this.clientEmail;
     try {
       const client = await this.auth.getClient();
-      if ('email' in client && typeof client.email === 'string') {
-        this.clientEmail = client.email;
+      if ('email' in client && typeof (client as any).email === 'string') {
+        this.clientEmail = (client as any).email;
         return this.clientEmail;
+      }
+      // WIF ADC (google-github-actions/auth) produces an
+      // ExternalAccountClient — no .email property, but it exposes
+      // getServiceAccountEmail() for the impersonated SA identity.
+      if (typeof (client as any).getServiceAccountEmail === 'function') {
+        const saEmail = (client as any).getServiceAccountEmail();
+        if (typeof saEmail === 'string' && saEmail.length > 0) {
+          this.clientEmail = saEmail;
+          return this.clientEmail;
+        }
       }
       // User ADC (gcloud auth application-default login) produces a
       // UserRefreshClient with no local .email property. Resolve via

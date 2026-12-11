@@ -107,6 +107,19 @@ export async function setupOidc(
   const providerId = 'github-provider';
   const poolName = `projects/${projectId}/locations/global/workloadIdentityPools/${poolId}`;
   const providerName = `projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
+  // Canonical pool resource via GET (Option C review): the returned name
+  // carries the NUMERIC project number, which principalSet:// references
+  // require — string project IDs in principalSet are INVALID_ARGUMENT.
+  let canonicalPoolName = poolName;
+  try {
+    const pool = await gcpFetch(
+      auth,
+      `https://iam.googleapis.com/v1/${poolName}`
+    );
+    if (pool?.name) canonicalPoolName = pool.name;
+  } catch {
+    // 403/404: fall back to the constructed name (fresh project path).
+  }
 
   // Create WIF pool (handle 409 already exists, 403 permission denied if pool exists from prior run)
   try {
@@ -168,7 +181,7 @@ export async function setupOidc(
     // Grant pool impersonation (best-effort). Policy version 3 on both read
     // and write so conditional bindings survive the round-trip instead of
     // being silently stripped.
-    const poolMember = `principalSet://iam.googleapis.com/${poolName}/attribute.repository/${repoFullName}`;
+    const poolMember = `principalSet://iam.googleapis.com/${canonicalPoolName}/attribute.repository/${repoFullName}`;
     try {
       const saUrl = `projects/${projectId}/serviceAccounts/${saEmail}`;
       const policyUrl = `https://iam.googleapis.com/v1/${saUrl}:getIamPolicy`;
@@ -178,6 +191,21 @@ export async function setupOidc(
       });
 
       const bindings = policy.bindings || [];
+      // Conditional-binding semantics (audit rounds 12-14): membership in
+      // ANY binding (conditional or not) short-circuits — never re-grant,
+      // never upgrade a condition-restricted WIF binding. Conditional-only
+      // without membership fails closed instead of adding unconditional.
+      const alreadyBound = bindings.some(
+        (b: any) => b.role === 'roles/iam.workloadIdentityUser' && (b.members || []).includes(poolMember)
+      );
+      if (alreadyBound) continue;
+      const conditionalOnly = bindings.some((b: any) => b.role === 'roles/iam.workloadIdentityUser' && b.condition);
+      if (conditionalOnly) {
+        throw new Error(
+          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
+          'for it — granting unconditionally would bypass their repository restrictions.'
+        );
+      }
       const existing = bindings.find((b: any) => b.role === 'roles/iam.workloadIdentityUser');
       if (!existing) {
         bindings.push({ role: 'roles/iam.workloadIdentityUser', members: [poolMember] });

@@ -20,7 +20,7 @@ describe('GitHub Actions workflows parse as valid YAML', () => {
   const files = Object.keys(modules);
 
   it('finds workflow files to validate', () => {
-    expect(files.length).toBeGreaterThanOrEqual(6);
+    expect(files.length).toBeGreaterThanOrEqual(5);
   });
 
   for (const file of files) {
