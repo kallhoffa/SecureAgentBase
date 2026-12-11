@@ -78,7 +78,9 @@ jobs:
 
   scorecard:
     name: OpenSSF Scorecard
-    if: github.event_name != 'pull_request'
+    # Scorecard analyzes the repo as published from the default branch; it
+    # errors on feature-branch pushes ("cannot find default branch state").
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       security-events: write
