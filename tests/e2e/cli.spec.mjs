@@ -75,6 +75,13 @@ async function verifyGithubVariables({ pat, owner, repo, requiredVars, timeoutMs
         });
         const present = requiredVars.filter((name) => byName[name]);
         lastDetail = requiredVars.map((n) => (byName[n] && !staleOrMissing.includes(n) ? n : `${n}(stale/missing)`)).join(', ');
+        // Wiring guard: GCP_WIF_PROVIDER must be the PROVIDER resource name
+        // (pool + /providers/github-provider), not the bare pool — the
+        // deploy workflow parses the provider path out of this variable.
+        const wifValue = byName['GCP_WIF_PROVIDER']?.value || '';
+        if (requiredVars.includes('GCP_WIF_PROVIDER') && !wifValue.includes('/providers/')) {
+          return { ok: false, detail: `GCP_WIF_PROVIDER is not a provider resource: "${wifValue}"` };
+        }
         if (staleOrMissing.length === 0) {
           return { ok: true, detail: lastDetail };
         }

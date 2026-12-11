@@ -58,22 +58,22 @@ const goToWizard = async (page) => {
   await page.waitForTimeout(500);
 };
 
-// Helper: navigate to wizard with e2e credentials injected.
+// Helper: navigate to wizard with e2e credentials injected via sessionStorage
+// (addInitScript — never the URL). The wizard no longer reads __e2e_* query
+// params: a crafted staging link with query credentials could inject tokens
+// and auto-trigger OIDC/billing against an unsuspecting visitor's session.
 // extraParams.skipGithubPat:true keeps the GitHub step open (the test pastes
 // the PAT manually instead of letting the injection complete step 2).
 const navigateWithE2E = async (page, extraParams = {}) => {
   const { skipGithubPat, ...restParams } = extraParams;
-  const params = new URLSearchParams();
+  const storage = {};
 
-  // Inject GCP access token via sessionStorage
   if (E2E_GCP_TOKEN) {
-    await page.addInitScript((token) => {
-      sessionStorage.setItem('__e2e_token', token);
-    }, Buffer.from(E2E_GCP_TOKEN).toString('base64'));
+    storage.__e2e_token = Buffer.from(E2E_GCP_TOKEN).toString('base64');
   }
 
   if (E2E_GCP_PROJECT_ID) {
-    params.set('__e2e_project_id', E2E_GCP_PROJECT_ID);
+    storage.__e2e_project_id = E2E_GCP_PROJECT_ID;
   }
 
   // Auto-construct minimal Firebase configs from project IDs.
@@ -85,48 +85,55 @@ const navigateWithE2E = async (page, extraParams = {}) => {
   const productionProjectId = E2E_GCP_PROJECT_ID || process.env.E2E_FIREBASE_PRODUCTION_PROJECT_ID;
 
   if (REAL_FIREBASE_STAGING) {
-    params.set('__e2e_firebase_staging', Buffer.from(JSON.stringify(REAL_FIREBASE_STAGING)).toString('base64'));
+    storage.__e2e_firebase_staging = Buffer.from(JSON.stringify(REAL_FIREBASE_STAGING)).toString('base64');
   } else if (stagingProjectId) {
     const minimalStaging = { projectId: stagingProjectId };
-    params.set('__e2e_firebase_staging', Buffer.from(JSON.stringify(minimalStaging)).toString('base64'));
+    storage.__e2e_firebase_staging = Buffer.from(JSON.stringify(minimalStaging)).toString('base64');
   }
 
   if (process.env.E2E_FIREBASE_PRODUCTION) {
-    params.set('__e2e_firebase_production', Buffer.from(process.env.E2E_FIREBASE_PRODUCTION).toString('base64'));
+    storage.__e2e_firebase_production = Buffer.from(process.env.E2E_FIREBASE_PRODUCTION).toString('base64');
   } else if (productionProjectId) {
     const minimalProduction = { projectId: productionProjectId };
-    params.set('__e2e_firebase_production', Buffer.from(JSON.stringify(minimalProduction)).toString('base64'));
+    storage.__e2e_firebase_production = Buffer.from(JSON.stringify(minimalProduction)).toString('base64');
   }
   if (process.env.E2E_GITHUB_PAT && !skipGithubPat) {
-    params.set('__e2e_github_pat', Buffer.from(process.env.E2E_GITHUB_PAT).toString('base64'));
+    storage.__e2e_github_pat = Buffer.from(process.env.E2E_GITHUB_PAT).toString('base64');
   }
   const projectName = process.env.E2E_PROJECT_NAME || (process.env.E2E_GCP_PROJECT_ID ? process.env.E2E_GCP_PROJECT_ID.replace(/-staging$|-production$/, '') : null);
   if (projectName) {
-    params.set('__e2e_project_name', Buffer.from(projectName).toString('base64'));
+    storage.__e2e_project_name = Buffer.from(projectName).toString('base64');
   }
   if (process.env.E2E_GITHUB_OWNER && projectName) {
     const githubRepo = `${process.env.E2E_GITHUB_OWNER}/${projectName}`;
-    params.set('__e2e_github_repo', Buffer.from(githubRepo).toString('base64'));
+    storage.__e2e_github_repo = Buffer.from(githubRepo).toString('base64');
   }
   if (process.env.E2E_DISCORD_TOKEN) {
-    params.set('__e2e_discord_token', Buffer.from(process.env.E2E_DISCORD_TOKEN).toString('base64'));
+    storage.__e2e_discord_token = Buffer.from(process.env.E2E_DISCORD_TOKEN).toString('base64');
   }
   if (process.env.E2E_DISCORD_GUILD) {
-    params.set('__e2e_discord_guild', Buffer.from(process.env.E2E_DISCORD_GUILD).toString('base64'));
+    storage.__e2e_discord_guild = Buffer.from(process.env.E2E_DISCORD_GUILD).toString('base64');
   }
   if (process.env.E2E_DISCORD_BOT_ADDED === 'true') {
-    params.set('__e2e_discord_bot_added', Buffer.from('true').toString('base64'));
+    storage.__e2e_discord_bot_added = Buffer.from('true').toString('base64');
   }
   // NOTE: __e2e_billing_enabled is intentionally NOT injected. The wizard
   // performs a REAL billing check + link in e2e mode, so the full flow gets
   // tested against the genuinely-attached billing account.
 
   for (const [key, val] of Object.entries(restParams)) {
-    if (val) params.set(key, val);
+    if (val) storage[key] = String(val);
   }
 
-  const qs = params.toString();
-  await page.goto(`${TEST_URL}/infra-setup${qs ? '?' + qs : ''}`);
+  if (Object.keys(storage).length > 0) {
+    await page.addInitScript((entries) => {
+      for (const [key, val] of Object.entries(entries)) {
+        sessionStorage.setItem(key, val);
+      }
+    }, storage);
+  }
+
+  await page.goto(`${TEST_URL}/infra-setup`);
   await page.waitForLoadState('domcontentloaded');
   // No redirect to /login — wizard is fully accessible signed-out.
   await expect(page.getByText('Step 1: Discord Bot')).toBeVisible({ timeout: 15000 });

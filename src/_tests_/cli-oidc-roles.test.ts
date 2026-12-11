@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setupOidc, assertValidRepoName } from '../../cli/src/lib/github';
+import { fetchVmLogs } from '../../cli/src/lib/gcp';
 import type { AuthClient } from '../../cli/src/lib/auth';
 
 const mockAuth: AuthClient = {
@@ -94,5 +95,48 @@ describe('CLI setupOidc (CEL injection + least-privilege roles)', () => {
       const body = JSON.parse(String(c[1]?.body));
       expect(body.options.requestedPolicyVersion).toBe(3);
     }
+  });
+
+  it('setupOidc returns a provider resource name (not the bare pool) for GCP_WIF_PROVIDER', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: any, init?: any) => {
+      const u = String(url);
+      if (u.includes(':setIamPolicy')) return jsonResponse(200, {});
+      if (u.includes(':getIamPolicy')) return jsonResponse(200, { etag: 'e', bindings: [] });
+      return jsonResponse(200, { email: 'firebase-deploy-staging@fresh-proj-123.iam.gserviceaccount.com' });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await setupOidc(mockAuth, 'fresh-proj-123', 'kallhoffa/SecureAgentBase');
+    expect(result.wifProviderName).toContain('/providers/');
+    expect(result.wifProviderName).not.toBe(result.wifPoolName);
+  });
+});
+
+describe('CLI fetchVmLogs (serial port endpoint)', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('reads /serialPort?port=1 and returns plain-text contents without atob', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, { contents: 'BOOT: Node.js 22.24.0 installed\nKIMAKI_BOT_ONLINE' })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const logs = await fetchVmLogs(mockAuth, 'fresh-proj-123', 'us-central1-a', 'agent-vm');
+    expect(logs).toBe('BOOT: Node.js 22.24.0 installed\nKIMAKI_BOT_ONLINE');
+    const url = String(fetchMock.mock.calls[0][0]);
+    // The serialPortOutput endpoint returns base64 line-wrapped payloads and
+    // is browser-CORS-blocked; /serialPort returns plain text.
+    expect(url).toContain('/serialPort?port=1');
+    expect(url).not.toContain('serialPortOutput');
+  });
+
+  it('returns empty string when contents is missing', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, {}));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(fetchVmLogs(mockAuth, 'p', 'z', 'vm')).resolves.toBe('');
   });
 });
