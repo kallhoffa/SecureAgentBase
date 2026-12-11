@@ -4,12 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    # All branches, not just main: the code_scanning ruleset accepts analyses
-    # for the PR head SHA or the ephemeral test-merge SHA. Test-merge SHAs are
-    # re-created per evaluation (timestamped), so they can never reliably
-    # match what CodeQL uploaded — the head-SHA analysis is the stable arm.
-    # Without this, every PR deadlocks on "expecting 1 result from CodeQL".
-    branches: ['**']
+    branches: [main]
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
@@ -39,8 +34,6 @@ jobs:
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          category: /language:javascript-typescript
 
   codeql-actions:
     name: CodeQL Actions Analysis
