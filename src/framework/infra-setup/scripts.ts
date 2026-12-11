@@ -72,9 +72,13 @@ rjHERDArJhbYcoArPoa/3mGjFuee
 import coreStartupRaw from '../../../shared/startup-script.sh?raw';
 
 export const getStartupScript = (useBundle = false) => {
+  // useBundle=true IS the opt-in: the old section was gated on an env var
+  // ($USE_BUNDLE) that nothing ever set, so the "optimized deployment"
+  // checkbox downloaded nothing — the bundle path was dead code.
   const bundleSection = useBundle ? `
-# Try to download pre-bundled packages from GCS for faster setup
-if [ "$USE_BUNDLE" = "true" ]; then
+# Pre-bundled packages from GCS (opt-in via the wizard's fast-deployment
+# toggle): GPG-verified, falls through to normal apt on any failure.
+if true; then
   echo "Downloading pre-bundled packages from GCS..."
   if curl -sf --connect-timeout 15 "${GCS_BUNDLE_URL}" -o /tmp/packages.tar.gz 2>/dev/null && \\
      curl -sf --connect-timeout 15 "${GCS_SIGNATURE_URL}" -o /tmp/packages.tar.gz.asc 2>/dev/null; then

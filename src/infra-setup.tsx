@@ -1829,45 +1829,56 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     }
   };
 
-  const deleteExistingServiceAccountKeys = async (token, gcpProjectId, saEmail) => {
-    const listResp = await fetch(`https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}/keys`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
+  // Migration (pre-push security audit): wizard runs before the identity-only
+  // design (map #36) generated USER_MANAGED JSON keys for the wizard-era
+  // secureagent@ SA and left them in the user's project. The old
+  // vmInitComplete cleanup is gone with the key-paste flow, so the revocation
+  // moved here — it runs whenever the SA step configures the project (not just
+  // at VM boot). Strictly fail-closed: ONLY a 404 (SA absent) is a clean
+  // skip; permission errors, 5xx, failed deletions, or unparseable state
+  // throw — a surviving long-lived key must never be presumed revoked.
+  const revokeLegacySaKeys = async (token, targetProjectId, saEmail) => {
+    const authHeaders = { 'Authorization': `Bearer ${token}` };
+    const base = `https://iam.googleapis.com/v1/projects/${targetProjectId}/serviceAccounts/${encodeURIComponent(saEmail)}/keys`;
 
-    if (!listResp.ok) return;
-
-    const listData = await listResp.json();
-    const keys = listData.keys || [];
-
-    for (const key of keys) {
-      if (key.keyType === 'USER_MANAGED') {
-        await fetch(`https://iam.googleapis.com/v1/${key.name}`, {
-          method: 'DELETE',
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
+    const listResp = await fetch(base, { headers: authHeaders });
+    if (listResp.status === 404) return; // SA absent (fresh project) — nothing to revoke.
+    if (!listResp.ok) {
+      throw new Error(
+        `Could not list keys for ${saEmail} (HTTP ${listResp.status}) — cannot verify the ` +
+        'legacy key migration; delete USER_MANAGED keys in GCP IAM if this persists.'
+      );
+    }
+    const listData = await listResp.json().catch(() => null);
+    if (!listData || !Array.isArray(listData.keys)) {
+      throw new Error(`Unparseable key list for ${saEmail} — refusing to assume the migration is clean.`);
+    }
+    for (const key of listData.keys) {
+      if (key.keyType !== 'USER_MANAGED') continue;
+      const keyId = String(key.name || '').split('/').pop();
+      if (!keyId) continue;
+      const delResp = await fetch(`${base}/${encodeURIComponent(keyId)}`, { method: 'DELETE', headers: authHeaders });
+      if (!delResp.ok) {
+        throw new Error(`Key deletion for ${saEmail} failed (HTTP ${delResp.status}) — a legacy long-lived key survives.`);
       }
     }
-  };
-
-  const generateServiceAccountKeyProgrammatically = async (token, gcpProjectId, saEmail) => {
-    await deleteExistingServiceAccountKeys(token, gcpProjectId, saEmail);
-
-    const resp = await fetch(`https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}/keys`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-
-    if (!resp.ok) {
-      const err = await resp.json();
-      throw new Error(err.error?.message || 'Failed to generate service account key');
+    // Verify: re-list and require a clean, parseable response with zero
+    // USER_MANAGED keys. Anything else is a failed migration.
+    const verifyResp = await fetch(base, { headers: authHeaders });
+    if (!verifyResp.ok) {
+      throw new Error(`Key verification for ${saEmail} failed (HTTP ${verifyResp.status}) — delete USER_MANAGED keys in GCP IAM, then re-run this step.`);
     }
-
-    const keyData = await resp.json();
-    const decodedKey = window.atob(keyData.privateKeyData);
-    return JSON.parse(decodedKey);
+    const verifyData = await verifyResp.json().catch(() => null);
+    if (!verifyData || !Array.isArray(verifyData.keys)) {
+      throw new Error(`Unparseable key list on verification for ${saEmail} — delete USER_MANAGED keys in GCP IAM, then re-run this step.`);
+    }
+    const survivors = verifyData.keys.filter((k) => k.keyType === 'USER_MANAGED');
+    if (survivors.length > 0) {
+      throw new Error(
+        `Legacy service-account keys could not be revoked (${survivors.length} remain) — ` +
+        `delete them in GCP IAM → ${saEmail} → Keys, then re-run this step.`
+      );
+    }
   };
 
   const handleAutoGenerateServiceAccount = async (targetProjectId) => {
@@ -1919,6 +1930,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           'roles/firebase.admin',
         ]
       );
+      // Migration (pre-push audit): revoke USER_MANAGED JSON keys that
+      // pre-identity-only wizard runs left on the wizard-era SA — verified,
+      // fails closed if any long-lived key survives.
+      setSaAutoProgress('Revoking legacy wizard-era service-account keys...');
+      await revokeLegacySaKeys(token, targetProjectId, `secureagent@${targetProjectId}.iam.gserviceaccount.com`);
       // The consent identity must hold serviceAccountUser on the runtime SA
       // to attach it at VM creation (GCE requirement) — previously covered
       // incidentally by the removed project-level grants; now explicit and
@@ -2369,16 +2385,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     }
   };
 
-  // E2E test injection: load credentials from URL params (base64-encoded)
-  // or sessionStorage (set by Playwright addInitScript to avoid address bar leakage).
+  // E2E test injection: credentials load ONLY from sessionStorage, which
+  // Playwright sets via addInitScript. The URL-query arm is gone — a
+  // crafted staging link (?__e2e_*=...) could inject tokens into any
+  // visitor's session and auto-trigger OIDC/billing against their account.
   // SECURITY: gated out of production builds. Staging e2e builds set VITE_E2E=true.
   useEffect(() => {
     if (!import.meta.env.DEV && import.meta.env.VITE_E2E !== 'true') return;
-    const params = new URLSearchParams(window.location.search);
     const fromStorage = (key) => {
       try { return sessionStorage.getItem(key); } catch { return null; }
     };
-    const read = (key) => params.get(key) || fromStorage(key);
+    const read = fromStorage;
     const e2eSA = read('__e2e_sa');
     const e2eToken = read('__e2e_token');
     const e2eProjectId = read('__e2e_project_id');
@@ -2764,14 +2781,6 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
     return () => clearInterval(interval);
   }, [vmIp, projectId, vmZone, serviceAccountJson, gcpAccessToken, godSaEmail]);
-
-  // Clean up God SA long-lived key once VM initialization is complete
-  useEffect(() => {
-    if (!vmInitComplete || !gcpAccessToken || !projectId || !godSaEmail) return;
-    deleteExistingServiceAccountKeys(gcpAccessToken, projectId, godSaEmail).catch(e =>
-      console.error('Failed to clean up God SA key:', e)
-    );
-  }, [vmInitComplete, gcpAccessToken, projectId, godSaEmail]);
 
   // Poll the GitHub Actions staging deploy run after VM init completes.
   // NOTE: this used to HEAD-probe the staging URL, but Firebase serves a
@@ -3501,6 +3510,16 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       gcp_sa_production: oidcData.saProduction,
       github_repo: actualRepoName,
     });
+    // The GCP_WIF_PROVIDER / GCP_SA_* variables ARE the deployment config —
+    // marking them uploaded without uploading them (the old behavior) let
+    // every user repo CI 403 on its first staging deploy.
+    const uploaded = await uploadGitHubVars(oidcData);
+    if (!uploaded) {
+      throw new Error(
+        'OIDC pool created, but the GitHub variables could not be uploaded — ' +
+        'check the PAT (repo + workflow scopes) and retry this step. Deploys will fail without them.'
+      );
+    }
     setGithubVarUploaded(true);
     setRepoCollision(null);
     setRepoCollisionChoice(null);
@@ -3986,27 +4005,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     </div>
                   )}
 
-                  <div className="bg-[#FAF9F6] border border-[#C8D4E0] rounded-sm p-5 mb-4">
-                    <h4 className="font-bold text-[#57534E] text-md mb-2 flex items-center gap-1.5">
-                      {gcpConnected && gcpProjects.length > 0 && (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F0EEE8]0 text-xs text-white">B</span>
-                      )}
-                      Manual Setup Fallback
-                    </h4>
-                    <p className="text-[#57534E] text-xs mb-3">
-                      If you prefer to configure permissions yourself, follow these manual steps:
-                    </p>
-                    <ol className="list-decimal list-inside space-y-1 text-[#57534E] text-xs">
-                      <li>Go to <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer" className="underline font-medium">Google Cloud IAM → Service Accounts</a></li>
-                      <li>Select your project from the dropdown at the top</li>
-                      <li>Click "+ Create Service Account"</li>
-                      <li>Name: <code className="bg-[#F0EEE8] px-1">secureagent</code></li>
-                      <li>Grant roles: <strong>Compute Admin</strong>, <strong>Service Account User</strong>, <strong>Project Billing Manager</strong>, and <strong>Service Usage Admin</strong></li>
-                      <li>After creation, click <strong>Actions → Manage keys → Add key → Create new key</strong></li>
-                      <li>Select <strong>JSON</strong> and download</li>
-                      <li>Open the JSON file, copy all content, paste below</li>
-                    </ol>
-                      </div>
+                  {/* Manual Setup Fallback removed: its instructions ended
+                      with "paste the JSON key below", but the key-paste flow
+                      is gone (identity-only wizard, map #36) — pointing users
+                      at a nonexistent field trained them to create the very
+                      long-lived SA keys the design forbids. */}
 
                       {billingEnabled === false && (
                         <div className="bg-yellow-50 border border-yellow-200 rounded-sm p-4 mb-4">
@@ -4369,7 +4372,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                   <button
                     onClick={async () => {
                       setError(null);
-                      if (githubPat.trim() && githubPat.startsWith('ghp_')) {
+                      // Schema validation, not a prefix sniff: fine-grained
+                      // github_pat_ tokens are as valid as classic ghp_ ones.
+                      if (validate({ githubPat }, { githubPat: SCHEMAS.githubPat })) {
+                        setError('Please enter a valid GitHub PAT (starts with ghp_ or github_pat_)');
+                      } else {
                         try {
                           // Determine repo owner from PAT
                           const userData = await githubApiFetch(githubPat, '/user');
@@ -4393,8 +4400,6 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                         } catch (err) {
                           setError('GitHub setup failed: ' + err.message);
                         }
-                      } else {
-                        setError('Please enter a valid GitHub PAT (starts with ghp_)');
                       }
                     }}
                     disabled={!githubPat.trim() || oidcSetupStatus === 'creating'}

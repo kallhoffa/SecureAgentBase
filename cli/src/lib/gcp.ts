@@ -474,11 +474,14 @@ export async function fetchVmLogs(
   zone: string,
   instanceName: string
 ): Promise<string> {
+  // /serialPort?port=1 (not /serialPortOutput: that endpoint is
+  // CORS-blocked for browser-originated calls and returns base64
+  // line-wrapped payloads; /serialPort returns plain text contents).
   const result = await gcpFetch(
     auth,
-    `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPortOutput?port=1`
+    `https://compute.googleapis.com/compute/v1/projects/${projectId}/zones/${zone}/instances/${instanceName}/serialPort?port=1`
   );
-  return (result.contents || '').split('\n').map((l: string) => atob(l)).join('\n');
+  return result.contents || '';
 }
 
 // ---------------------------------------------------------------------------

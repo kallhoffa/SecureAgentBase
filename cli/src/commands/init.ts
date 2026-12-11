@@ -614,7 +614,10 @@ async function stepGitHub(auth: AuthClient, config: any, args: InitArgs): Promis
   // the name via the VM's `vite_app_name` metadata). The SecureAgentBase
   // product/template repo itself (app mode) blocks posts.
   const varConfigs: [string, string | undefined][] = [
-    ['GCP_WIF_PROVIDER', oidcData.wifPoolName],
+    // The WIF PROVIDER resource name (pool + /providers/github-provider) —
+    // not the bare pool name: firebase-deploy.yml parses the provider path
+    // out of this variable, and the pool alone points OIDC at nothing.
+    ['GCP_WIF_PROVIDER', oidcData.wifProviderName],
     ['GCP_SA_STAGING', oidcData.saStagingEmail],
     ['GCP_SA_PRODUCTION', oidcData.saProductionEmail],
     ['GCP_CLIENT_ID_STAGING', ''],
@@ -769,7 +772,7 @@ async function stepCreateVm(auth: AuthClient, config: any, args: InitArgs): Prom
     discord_guild_id: config.discordGuildId || '',
     firebase_staging: config.firebaseStaging?.projectId || '',
     firebase_production: config.firebaseProduction?.projectId || '',
-    gcp_wif_provider: config.oidc?.wifPoolName || '',
+    gcp_wif_provider: config.oidc?.wifProviderName || config.oidc?.wifPoolName || '',
     gcp_sa_staging: config.oidc?.saStagingEmail || '',
     gcp_sa_production: config.oidc?.saProductionEmail || '',
     firebase_staging_config: JSON.stringify(config.firebaseStaging || {}),
