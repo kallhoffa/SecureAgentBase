@@ -252,7 +252,7 @@ fi
 # Clone the SecureAgentBase template repository into Kimaki's projects dir
 # so kimaki can detect/register it as a project
 mkdir -p /root/.kimaki/projects
-cd /root/.kimaki/projects
+cd /root/.kimaki/projects || exit 1
 
 # Force HTTP/1.1 to avoid GitHub HTTP/2 curl 92 errors on large repos
 git config --global http.version HTTP/1.1
@@ -261,7 +261,7 @@ git config --global http.postBuffer 524288000
 # Reuse an existing clone on re-runs ("destination path already exists" otherwise)
 if [ -d "$REPO_NAME/.git" ]; then
   echo "Project already cloned, reusing existing checkout"
-  cd "$REPO_NAME"
+  cd "$REPO_NAME" || exit 1
   REPO_CLONED=true
 else
   REPO_CLONED=false
@@ -283,7 +283,7 @@ else
   if [ "$REPO_CLONED" != "true" ]; then
     echo "TEMPLATE_CLONE=FALLBACK" > /dev/ttyS0 2>/dev/null || true
     mkdir -p "$REPO_NAME"
-    cd "$REPO_NAME"
+    cd "$REPO_NAME" || exit 1
     git init
     echo "placeholder" > README.md
     cat > .gitignore << 'GITEOF'
@@ -295,7 +295,7 @@ build/
 GITEOF
   else
     echo "TEMPLATE_CLONE=OK" > /dev/ttyS0 2>/dev/null || true
-    cd "$REPO_NAME"
+    cd "$REPO_NAME" || exit 1
     rm -rf .git
     git init
   fi

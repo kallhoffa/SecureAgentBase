@@ -27,7 +27,8 @@ FOUND=0
 # committed secret with a clean tree scanned zero files).
 ZERO_SHA=0000000000000000000000000000000000000000
 DIFF=""
-while read -r local_ref local_sha remote_ref remote_sha; do
+# shellcheck disable=SC2034  # _local_ref is read to consume its stdin field
+while read -r _local_ref local_sha remote_ref remote_sha; do
   [ -n "$local_sha" ] || continue
   RANGE="$remote_sha..$local_sha"
   if [ "$remote_sha" = "$ZERO_SHA" ]; then

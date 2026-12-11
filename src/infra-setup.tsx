@@ -12,7 +12,8 @@ import {
   createWorkloadIdentityPool, createWorkloadIdentityProvider,
   createDeployServiceAccount, grantFirebaseRoles, grantPoolAccessToSA,
   smWriteSecret,
-  smRemoveSecretMember
+  smRemoveSecretMember,
+  fetchGoogleUserEmail
 } from './framework/infra-setup/api';
 import { SCHEMAS } from './framework/infra-setup/schemas';
 import { StepHeader } from './framework/infra-setup/steps';
@@ -959,7 +960,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                 'Content-Type': 'application/json'
               },
               body: JSON.stringify({
-                scope: ['https://www.googleapis.com/auth/cloud-platform', 'https://www.googleapis.com/auth/compute', 'https://www.googleapis.com/auth/devstorage.read_write', 'https://www.googleapis.com/auth/cloud-billing.readonly'],
+                scope: ['https://www.googleapis.com/auth/cloud-platform'],
                 lifetime: '3600s'
               })
             }
@@ -2032,7 +2033,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     return [];
   };
 
-  const GCP_OAUTH_SCOPES = 'openid email https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/cloud-billing.readonly';
+  const GCP_OAUTH_SCOPES = 'openid email https://www.googleapis.com/auth/cloud-platform';
 
   // Shared handler for a GCP OAuth token response (manual consent flow and the
   // silent refresh). Stores the token, refreshes the project list, and
@@ -2067,8 +2068,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     }
     // The consent account's email (granted via openid email) is the
     // account we grant IAM roles to — NOT the app-auth account (which
-    // may be a different Google account or absent entirely).
-    const consentEmail = (response as any).email || '';
+    // may be a different Google account or absent entirely). GIS
+    // TokenResponse never carries .email — resolve it via userinfo v3.
+    // Blank on failure is handled downstream: role grants skip and a
+    // mismatch banner never shows a false negative.
+    const consentEmail = await fetchGoogleUserEmail(response.access_token);
     setGcpConsentEmail(consentEmail);
     setGcpEmailMismatch(!!(user?.email && consentEmail && user.email !== consentEmail));
     setGcpAccessToken(response.access_token);
@@ -2959,12 +2963,18 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       }
       
       const parsed = {};
+      // Property-name allowlist (CodeQL remote-property-injection: keys come
+      // from a parsed user-supplied string — never write unknown properties).
+      const ALLOWED_FIREBASE_CONFIG_KEYS = new Set([
+        'apiKey', 'authDomain', 'projectId', 'storageBucket',
+        'messagingSenderId', 'appId', 'measurementId',
+      ]);
       const keyPairs = configStr.match(/(\w+):\s*["']([^"']+)["']/g);
       if (!keyPairs) return null;
       
       keyPairs.forEach(pair => {
         const match = pair.match(/(\w+):\s*["']([^"']+)["']/);
-        if (match) {
+        if (match && ALLOWED_FIREBASE_CONFIG_KEYS.has(match[1])) {
           parsed[match[1]] = match[2];
         }
       });

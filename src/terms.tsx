@@ -44,8 +44,8 @@ const Terms: React.FC = () => {
         <p className="mb-4">
           The setup wizard and CLI perform automated actions in your own cloud and developer accounts
           (such as creating VMs, service accounts, Firebase apps, IAM bindings, and CI/CD pipelines)
-          using the permissions and OAuth scopes you approve, including broad high-privilege scopes such
-          as <code>cloud-platform</code> and <code>cloud-billing.readonly</code>.
+          using the permissions and OAuth scopes you approve, including the broad
+          high-privilege scope <code>cloud-platform</code>.
         </p>
         <p className="mb-4">
           <strong>Sole Financial Responsibility:</strong> You are solely responsible for all resources

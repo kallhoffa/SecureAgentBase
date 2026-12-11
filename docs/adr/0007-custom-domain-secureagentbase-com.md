@@ -4,7 +4,7 @@ Google rejects production OAuth consent screens whose homepage and legal pages l
 
 `LEGAL_URLS` in `src/legal-urls.ts` is the single source of truth for both legal URLs and must stay on the custom domain. The `*.web.app` URLs keep working through the hosting redirect, but reviewers read the URL that appears on the consent screen, so a stale value there fails review even when the redirect resolves.
 
-Search Console verification of secureagentbase.com is a prerequisite for branding verification, which in turn gates sensitive-scope verification for the wizard's GCP-access client (`cloud-platform`, `cloud-billing.readonly`). Staging stays on `*.web.app` in Testing mode — verification is not required for dev/staging.
+Search Console verification of secureagentbase.com is a prerequisite for branding verification, which in turn gates sensitive-scope verification for the wizard's GCP-access client (`cloud-platform`; see ADR-0002). Staging stays on `*.web.app` in Testing mode — verification is not required for dev/staging.
 
 **Status:** accepted
 

@@ -9,8 +9,7 @@
  *  1. Firebase sign-in client (app login):
  *     Google Auth Platform console → Clients → the Firebase sign-in client →
  *     set the privacy policy + terms URLs to the values below → save.
- *  2. Wizard GCP-access client (infra-setup; scopes cloud-platform +
- *     cloud-billing.readonly):
+ *  2. Wizard GCP-access client (infra-setup; scope cloud-platform):
  *     GCP console (project agentbase-8c022) → APIs & Services → OAuth consent
  *     screen → set both URLs → save.
  *

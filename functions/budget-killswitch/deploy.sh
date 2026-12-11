@@ -26,7 +26,7 @@ gcloud pubsub topics create budget-alerts --project=$PROJECT_ID || true
 
 echo ">>> Setting budget..."
 gcloud beta billing budgets create budget-for-killswitch \
-    --billing-account=$(gcloud beta billing accounts list --format='value(name)' | head -1) \
+    --billing-account="$(gcloud beta billing accounts list --format='value(name)' | head -1)" \
     --display-name="SecureAgent Budget" \
     --threshold-rule=percent=100 \
     --stop-setup-on-0-usage \

@@ -3,7 +3,7 @@ set -e
 
 # Build kimaki bundle
 docker run --rm \
-  -v $(pwd)/bundle:/output \
+  -v "$(pwd)/bundle:/output" \
   debian:stable bash -c '
     set -e
     apt-get update

@@ -18,7 +18,7 @@ with copy-paste answers grounded in what the code actually does. Sources:
 | Search Console verification of secureagentbase.com | operator step | search.google.com/search-console → Add property → DNS TXT |
 | Brand verification | operator step, after Search Console | Google Auth Platform → Branding → **Verify Branding** → publish within 7 days |
 | Demo video | operator records | script in §4 below |
-| Scope declarations match code | ✅ verify once | Consent screen → Data access: declare exactly `cloud-platform` + `cloud-billing.readonly` |
+| Scope declarations match code | ✅ verify once | Consent screen → Data access: declare exactly `cloud-platform` (+ the non-sensitive `openid`/`userinfo.email`/`userinfo.profile` already pre-filled) |
 
 Order matters: publishing status → brand verification → sensitive-scope
 verification (the Verification Center requires a published branding status
@@ -34,29 +34,33 @@ before data-access review).
 
 **Scopes requested and justification (per scope):**
 
-`https://www.googleapis.com/auth/cloud-platform`
+Non-sensitive (pre-filled by the Console; declare as-is): `openid`, `userinfo.email`, `userinfo.profile` — Google sign-in identity only, used to greet the user and to bind IAM grants to the consenting account's email.
 
-> SecureAgentBase is an open-source infrastructure bootstrapping tool
-> (github.com/kallhoffa/SecureAgentBase). During the optional guided setup
-> wizard, the signed-in user provisions infrastructure **in their own GCP
-> project**. With this scope the wizard performs, on the user's behalf: creation
-> of a Workload Identity Pool and OIDC provider (for GitHub Actions keyless
-> deploys), creation and role-binding of two least-privilege service accounts,
-> enabling six named APIs (Compute, Cloud Resource Manager, Service Usage,
-> Secret Manager, Cloud Billing, IAM Credentials), and adding the project to
-> Firebase. The wizard never reads or exports the user's existing resources;
-> each call is to a create/enable endpoint for resources the wizard itself
-> just created. The full flow is visible in `src/framework/infra-setup/api.ts`,
-> and the same operations are available non-interactively via the open-source
-> CLI (`npx secureagentbase init`), which requires no OAuth client at all.
+`https://www.googleapis.com/auth/cloud-platform` (the only sensitive scope)
 
-`https://www.googleapis.com/auth/cloud-billing.readonly`
+> SecureAgentBase is an open-source infrastructure bootstrapping wizard
+> (github.com/kallhoffa/SecureAgentBase). During optional guided setup, the
+> signed-in user provisions infrastructure **in their own GCP project**. With
+> this scope the wizard performs, on the user's behalf: listing and creating
+> GCP projects; attaching one of the user's existing billing accounts to the
+> project they selected; enabling seven named APIs (Compute Engine, Cloud
+> Resource Manager, Service Usage, Secret Manager, Cloud Billing, IAM
+> Credentials, Identity Toolkit); creating a Workload Identity Pool and OIDC
+> provider for keyless GitHub Actions deploys; creating and role-binding
+> least-privilege service accounts (deploy SAs and an identity-only runtime
+> SA with per-secret Secret Manager bindings — never a project-wide
+> credential); adding the project to Firebase (web app creation and exact
+> authorized-domain configuration); and creating and monitoring one Compute
+> Engine VM. Read operations are limited to what the flow itself needs
+> (project list, billing-account associations, operation polling). The full
+> call inventory is public in `src/infra-setup.tsx` and
+> `src/framework/infra-setup/api.ts`, and the same operations are available
+> non-interactively via the open-source CLI (`npx secureagentbase init`),
+> which uses Application Default Credentials and no OAuth client at all.
 
-> Read-only check that the project the user selected has a billing account
-> attached, before the wizard creates billable resources (a Compute Engine VM).
-> The wizard lists billing-account associations for the chosen project only,
-> displays the result in the UI, and stores nothing. No billing mutations of
-> any kind are made through the OAuth client.
+**Ready-to-paste "How will scopes be used?" (≤1000 chars):**
+
+> Open-source setup wizard (github.com/kallhoffa/SecureAgentBase). Guided setup provisions infrastructure in the signed-in user's OWN GCP project, billed to the user's OWN account: create the GCP project; attach one of the user's existing billing accounts; create a Workload Identity Pool + OIDC provider for keyless GitHub Actions deploys; create least-privilege service accounts + IAM bindings; enable seven named APIs; create Firebase web apps; create one Compute Engine VM. Reads are limited to what the flow needs (project list, billing associations, operation polling). Least privilege is enforced via IAM: an identity-only runtime service account with per-secret Secret Manager bindings. Full public call inventory: src/infra-setup.tsx and src/framework/infra-setup/api.ts.
 
 **How you comply with the API Services User Data Policy (limited use
 statement):**
@@ -75,11 +79,14 @@ statement):**
 ## 2. What the reviewer will see in the video vs. the code
 
 Every claim above maps to a visible step in the wizard and a function in
-`api.ts`: pool/provider creation (`createWorkloadIdentityPool`,
+Every claim above maps to a visible step in the wizard and to code in
+`src/infra-setup.tsx` and `src/framework/infra-setup/api.ts`: project
+listing/creation, the seven-API enablement list, billing association check
+and attach, pool/provider creation (`createWorkloadIdentityPool`,
 `createWorkloadIdentityProvider`), service accounts (`createServiceAccount`,
-binding grants), API enablement (the six-service list), Firebase add, and the
-billing pre-check. If asked for source citations, point at
-`src/framework/infra-setup/api.ts` and the scope table in ADR-0002.
+binding grants), Firebase web-app creation and authorized-domain updates,
+and Compute Engine VM creation/monitoring. If asked for source citations,
+point at both files and the scope policy in ADR-0002.
 
 ## 3. During review
 

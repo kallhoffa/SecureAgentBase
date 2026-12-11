@@ -1058,7 +1058,7 @@ test.describe('Wizard E2E Regression', () => {
 
       // Listen for the GitHub API call so we can diagnose failures.
       const githubResponsePromise = page.waitForResponse(
-        (res) => res.url().includes('api.github.com'),
+        (res) => res.url().startsWith('https://api.github.com/'),
         { timeout: 30000 }
       ).catch(() => null);
 
