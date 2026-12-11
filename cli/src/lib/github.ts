@@ -80,6 +80,18 @@ export async function setGitHubVariable(
   }
 }
 
+// GitHub repo identifiers are interpolated into IAM policy CEL conditions
+// and principalSet URLs — validate strictly before they reach either
+// (mirrors src/framework/infra-setup/api.ts, invariant §7).
+const REPO_NAME_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const assertValidRepoName = (repoFullName: string): void => {
+  if (!REPO_NAME_RE.test(repoFullName)) {
+    throw new Error(
+      `Invalid repository name "${repoFullName}" — expected owner/name with [A-Za-z0-9_.-] only`
+    );
+  }
+};
+
 export async function setupOidc(
   auth: AuthClient,
   projectId: string,
@@ -90,6 +102,7 @@ export async function setupOidc(
   saStagingEmail: string;
   saProductionEmail: string;
 }> {
+  assertValidRepoName(repoFullName);
   const poolId = 'firebase-deploy-pool';
   const providerId = 'github-provider';
   const poolName = `projects/${projectId}/locations/global/workloadIdentityPools/${poolId}`;
@@ -138,22 +151,31 @@ export async function setupOidc(
   const { email: saStagingEmail } = await createServiceAccount(auth, projectId, 'firebase-deploy-staging', 'Firebase Deploy Staging');
   const { email: saProductionEmail } = await createServiceAccount(auth, projectId, 'firebase-deploy-prod', 'Firebase Deploy Production');
 
-  // Grant roles on the project (best-effort — deploy SA may not have permission)
+  // Grant roles on the project (best-effort — deploy SA may not have
+  // permission). Role set mirrors the web wizard's grantFirebaseRoles
+  // (src/framework/infra-setup/api.ts) EXACTLY: firebase.admin,
+  // datastore.owner, and the two serviceusage roles. iam.securityAdmin and
+  // iam.workloadIdentityPoolAdmin were removed — the deploy SAs never
+  // configure pools or IAM bindings; their workflows only deploy Firebase
+  // hosting/rules, and a leaked deploy token must not own project IAM.
   for (const saEmail of [saStagingEmail, saProductionEmail]) {
     const member = `serviceAccount:${saEmail}`;
     await grantRole(auth, `projects/${projectId}`, member, 'roles/firebase.admin').catch(() => {});
     await grantRole(auth, `projects/${projectId}`, member, 'roles/datastore.owner').catch(() => {});
     await grantRole(auth, `projects/${projectId}`, member, 'roles/serviceusage.serviceUsageConsumer').catch(() => {});
-    await grantRole(auth, `projects/${projectId}`, member, 'roles/iam.workloadIdentityPoolAdmin').catch(() => {});
-    await grantRole(auth, `projects/${projectId}`, member, 'roles/iam.securityAdmin').catch(() => {});
     await grantRole(auth, `projects/${projectId}`, member, 'roles/serviceusage.serviceUsageAdmin').catch(() => {});
 
-    // Grant pool impersonation (best-effort)
+    // Grant pool impersonation (best-effort). Policy version 3 on both read
+    // and write so conditional bindings survive the round-trip instead of
+    // being silently stripped.
     const poolMember = `principalSet://iam.googleapis.com/${poolName}/attribute.repository/${repoFullName}`;
     try {
       const saUrl = `projects/${projectId}/serviceAccounts/${saEmail}`;
       const policyUrl = `https://iam.googleapis.com/v1/${saUrl}:getIamPolicy`;
-      const policy = await gcpFetch(auth, policyUrl, { method: 'POST' });
+      const policy = await gcpFetch(auth, policyUrl, {
+        method: 'POST',
+        body: { options: { requestedPolicyVersion: 3 } },
+      });
 
       const bindings = policy.bindings || [];
       const existing = bindings.find((b: any) => b.role === 'roles/iam.workloadIdentityUser');
@@ -165,7 +187,7 @@ export async function setupOidc(
 
       await gcpFetch(auth, `https://iam.googleapis.com/v1/${saUrl}:setIamPolicy`, {
         method: 'POST',
-        body: { policy: { bindings, etag: policy.etag } },
+        body: { policy: { bindings, etag: policy.etag, version: 3 } },
       });
     } catch {
       // May already be set or may lack permission — that's fine

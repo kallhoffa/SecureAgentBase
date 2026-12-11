@@ -3,8 +3,11 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /{allPaths=**} {
-      allow read: if true;
-      allow write: if false;
+      // Deny by default: no storage feature ships in the app, so nothing
+      // should be publicly readable. A feature that needs storage writes
+      // its own narrowly-scoped match block with authenticated rules —
+      // this catch-all stays closed.
+      allow read, write: if false;
     }
   }
 }

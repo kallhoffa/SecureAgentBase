@@ -77,7 +77,7 @@ describe('firestore.rules', () => {
       );
     });
 
-    it('denies update by non-author', async () => {
+    it('denies update by non-author (content tamper)', async () => {
       if (!isReady()) return;
       const ref = await getDb(UID_ALICE).collection('posts').add({
         title: 'Alice Post', content: 'By Alice',
@@ -85,6 +85,77 @@ describe('firestore.rules', () => {
       });
       await assertFails(
         getDb(UID_BOB).collection('posts').doc(ref.id).update({ content: 'Hacked!' })
+      );
+    });
+
+    it('allows a NON-author to do exactly the replyCount increment (addReply shape)', async () => {
+      if (!isReady()) return;
+      const ref = await getDb(UID_ALICE).collection('posts').add({
+        title: 'Alice Post', content: 'By Alice', replyCount: 2,
+        authorId: UID_ALICE, authorName: 'Alice',
+      });
+      // Exactly what safeUpdate writes from addReply: the exact increment
+      // plus its audit stamps (updatedBy = the replier).
+      await assertSucceeds(
+        getDb(UID_BOB).collection('posts').doc(ref.id).update({
+          replyCount: 3,
+          updatedAt: new Date(),
+          updatedBy: UID_BOB,
+        })
+      );
+    });
+
+    it('denies a non-author increment that does more than +1', async () => {
+      if (!isReady()) return;
+      const ref = await getDb(UID_ALICE).collection('posts').add({
+        title: 'Alice Post', content: 'By Alice', replyCount: 2,
+        authorId: UID_ALICE, authorName: 'Alice',
+      });
+      await assertFails(
+        getDb(UID_BOB).collection('posts').doc(ref.id).update({
+          replyCount: 10,
+          updatedAt: new Date(),
+          updatedBy: UID_BOB,
+        })
+      );
+    });
+
+    it('denies a non-author increment stamped as someone else', async () => {
+      if (!isReady()) return;
+      const ref = await getDb(UID_ALICE).collection('posts').add({
+        title: 'Alice Post', content: 'By Alice', replyCount: 2,
+        authorId: UID_ALICE, authorName: 'Alice',
+      });
+      await assertFails(
+        getDb(UID_BOB).collection('posts').doc(ref.id).update({
+          replyCount: 3,
+          updatedAt: new Date(),
+          updatedBy: UID_ALICE,
+        })
+      );
+    });
+
+    it('denies the author from changing authorId (immutable owner)', async () => {
+      if (!isReady()) return;
+      const aliceDb = getDb(UID_ALICE);
+      const ref = await aliceDb.collection('posts').add({
+        title: 'Alice Post', content: 'By Alice',
+        authorId: UID_ALICE, authorName: 'Alice',
+      });
+      await assertFails(
+        aliceDb.collection('posts').doc(ref.id).update({ authorId: UID_BOB })
+      );
+    });
+
+    it('denies the author from writing an overlong title on update', async () => {
+      if (!isReady()) return;
+      const aliceDb = getDb(UID_ALICE);
+      const ref = await aliceDb.collection('posts').add({
+        title: 'Alice Post', content: 'By Alice',
+        authorId: UID_ALICE, authorName: 'Alice',
+      });
+      await assertFails(
+        aliceDb.collection('posts').doc(ref.id).update({ title: 'x'.repeat(201) })
       );
     });
 
@@ -250,6 +321,32 @@ describe('firestore.rules', () => {
         bobDb.collection('replies').doc(ref.id).update({ content: 'Updated by Bob' })
       );
     });
+
+    it('denies the author from moving a reply to another post (immutable postId)', async () => {
+      if (!isReady()) return;
+      const bobDb = getDb(UID_BOB);
+      const ref = await bobDb.collection('replies').add({
+        content: 'Bob reply', postId: testPostId,
+        authorId: UID_BOB, authorName: 'Bob',
+      });
+      await assertFails(
+        bobDb.collection('replies').doc(ref.id).update({ postId: 'some-other-post' })
+      );
+    });
+
+    it('denies the author from changing authorId (immutable owner)', async () => {
+      if (!isReady()) return;
+      const bobDb = getDb(UID_BOB);
+      const ref = await bobDb.collection('replies').doc(
+        (await bobDb.collection('replies').add({
+          content: 'Bob reply', postId: testPostId,
+          authorId: UID_BOB, authorName: 'Bob',
+        })).id
+      );
+      await assertFails(
+        bobDb.collection('replies').doc(ref.id).update({ authorId: UID_ALICE })
+      );
+    });
   });
 
   describe('users collection', () => {
@@ -258,9 +355,16 @@ describe('firestore.rules', () => {
       await assertFails(getDb().collection('users').get());
     });
 
-    it('allows authenticated read', async () => {
+    it('denies signed-in users from enumerating all users', async () => {
       if (!isReady()) return;
-      await assertSucceeds(getDb(UID_ALICE).collection('users').get());
+      await assertFails(getDb(UID_ALICE).collection('users').get());
+    });
+
+    it('allows a user to read only their own doc', async () => {
+      if (!isReady()) return;
+      const aliceDb = getDb(UID_ALICE);
+      await assertSucceeds(aliceDb.collection('users').doc(UID_ALICE).get());
+      await assertFails(aliceDb.collection('users').doc(UID_BOB).get());
     });
 
     it('allows user to write their own doc', async () => {
@@ -279,9 +383,16 @@ describe('firestore.rules', () => {
   });
 
   describe('admins collection', () => {
-    it('allows authenticated read', async () => {
+    it('denies signed-in users from enumerating admin UIDs', async () => {
       if (!isReady()) return;
-      await assertSucceeds(getDb(UID_ALICE).collection('admins').get());
+      await assertFails(getDb(UID_ALICE).collection('admins').get());
+    });
+
+    it('allows a user to read only their own admin doc', async () => {
+      if (!isReady()) return;
+      const aliceDb = getDb(UID_ALICE);
+      await assertSucceeds(aliceDb.collection('admins').doc(UID_ALICE).get());
+      await assertFails(aliceDb.collection('admins').doc(UID_BOB).get());
     });
 
     it('denies any write (self-admin grant)', async () => {
@@ -308,21 +419,21 @@ describe('firestore.rules', () => {
     it('allows user to create their own project', async () => {
       if (!isReady()) return;
       await assertSucceeds(
-        getDb(UID_ALICE).collection('projects').add({ name: 'My Project', userId: UID_ALICE })
+        getDb(UID_ALICE).collection('projects').add({ name: 'My Project', createdBy: UID_ALICE })
       );
     });
 
-    it('denies user from creating project with another userId', async () => {
+    it('denies user from creating project with another owner', async () => {
       if (!isReady()) return;
       await assertFails(
-        getDb(UID_ALICE).collection('projects').add({ name: 'Fake', userId: UID_BOB })
+        getDb(UID_ALICE).collection('projects').add({ name: 'Fake', createdBy: UID_BOB })
       );
     });
 
     it('denies user from reading another users project', async () => {
       if (!isReady()) return;
       const ref = await getDb(UID_ALICE).collection('projects').add({
-        name: 'Alice Project', userId: UID_ALICE,
+        name: 'Alice Project', createdBy: UID_ALICE,
       });
       await assertFails(getDb(UID_BOB).collection('projects').doc(ref.id).get());
     });
@@ -337,7 +448,7 @@ describe('firestore.rules', () => {
     it('allows user to create their own task', async () => {
       if (!isReady()) return;
       const ref = await getDb(UID_ALICE).collection('tasks').add({
-        title: 'My Task', userId: UID_ALICE,
+        title: 'My Task', createdBy: UID_ALICE,
       });
       expect(ref.id).toBeTruthy();
     });
@@ -345,7 +456,7 @@ describe('firestore.rules', () => {
     it('denies user from reading another users task', async () => {
       if (!isReady()) return;
       const ref = await getDb(UID_ALICE).collection('tasks').add({
-        title: 'Alice Task', userId: UID_ALICE,
+        title: 'Alice Task', createdBy: UID_ALICE,
       });
       await assertFails(getDb(UID_BOB).collection('tasks').doc(ref.id).get());
     });
@@ -366,10 +477,13 @@ describe('firestore.rules', () => {
 
     it('allows admin write', async () => {
       if (!isReady()) return;
-      const adminDb = getDb(UID_ALICE);
+      // Seed the admin doc OUTSIDE the rules (admins writes are denied to
+      // everyone, including the admin-to-be) — exactly how production
+      // grants must be made, from the console/server.
+      const adminDb = testEnv.withSecurityRulesDisabled().firestore();
       await adminDb.collection('admins').doc(UID_ALICE).set({ role: 'admin' });
       await assertSucceeds(
-        adminDb.collection('featureFlags').doc('test-flag').set({ enabled: true })
+        getDb(UID_ALICE).collection('featureFlags').doc('test-flag').set({ enabled: true })
       );
     });
   });

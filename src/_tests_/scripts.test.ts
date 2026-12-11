@@ -238,20 +238,34 @@ describe('getStartupScript', () => {
       expect(script).not.toContain('git clone --depth 1 "https://github.com/$REPO_OWNER/$REPO_NAME.git"');
     });
 
-    it('reads template_repo, opencode_model and opencode_auth_json metadata', () => {
+    it('never clones a floating third-party repo at boot as root (skills come from the template checkout)', () => {
+      const script = getStartupScript(false);
+      // The old root-level `git clone mattpocock/skills` had no commit pin
+      // and no checksum — a boot-time supply-chain hole.
+      expect(script).not.toContain('mattpocock');
+      // The only skills source is the repo's own vendored .opencode/skills
+      // (or, as a fallback, the template repo itself — the same trust
+      // anchor the script already clones).
+      expect(script).toContain('.opencode/skills');
+    });
+
+    it('reads template_repo and opencode_model metadata, and NEVER credentials (invariant §2)', () => {
       const script = getStartupScript(false);
       expect(script).toContain('attributes/template_repo');
       expect(script).toContain('attributes/opencode_model');
-      expect(script).toContain('attributes/opencode_auth_json');
+      // Instance metadata is readable by anything on the VM via the
+      // metadata-server IP — no credential may ride through it. The old
+      // opencode_auth_json read wrote an auth.json from metadata contents.
+      expect(script).not.toContain('attributes/opencode_auth_json');
+      expect(script).not.toContain('OPENCODE_AUTH_JSON');
+      expect(script).not.toContain('/root/.local/share/opencode/auth.json');
     });
 
-    it('defaults the opencode model to opencode/big-pickle and writes auth.json from validated JSON', () => {
+    it('defaults the opencode model to opencode/big-pickle and points operators at SSH auth', () => {
       const script = getStartupScript(false);
       expect(script).toContain('OPENCODE_MODEL="opencode/big-pickle"');
       expect(script).toContain('"model": "__OPENCODE_MODEL__"');
-      expect(script).toContain('/root/.local/share/opencode/auth.json');
-      expect(script).toContain('chmod 600 /root/.local/share/opencode/auth.json');
-      expect(script).toContain('OPENCODE_AUTH=SET');
+      expect(script).toContain("opencode auth login");
     });
 
     it('does not strip wizard/admin/cli files from the destination repo', () => {
@@ -277,10 +291,10 @@ describe('getStartupScript', () => {
       expect(script).toContain('SKILLS_DIR=/root/.config/opencode/skills');
     });
 
-    it('vendors Matt Pocock engineering skills from GitHub', () => {
+    it('vendors skills from the template checkout only (no floating third-party clone)', () => {
       const script = getStartupScript(false);
-      expect(script).toContain('github.com/mattpocock/skills.git');
-      expect(script).toContain('skills/engineering');
+      expect(script).not.toContain('mattpocock');
+      expect(script).toContain('.opencode/skills');
     });
 
     it('reuses the local project skills copy when present', () => {

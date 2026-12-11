@@ -1,5 +1,4 @@
 import { CloudEventsFunction } from '@google-cloud/functions-framework';
-import { PubSub } from '@google-cloud/pubsub';
 import { Compute } from '@google-cloud/compute';
 import { Run } from '@google-cloud/run';
 
@@ -9,7 +8,6 @@ const PROJECT_ID = process.env.GCP_PROJECT;
 
 const compute = new Compute();
 const run = new Run();
-const pubsub = new PubSub();
 
 async function notifyDiscord(message) {
   if (!DISCORD_WEBHOOK_URL) {
@@ -49,12 +47,15 @@ async function terminateCloudRunServices() {
 
 async function stopVMs() {
   console.log('Stopping VMs...');
-  
+
   try {
     const [vms] = await compute.getInstances({ project: PROJECT_ID, zone: '-' });
-    
+
     for (const vm of vms) {
-      if (vm.name.includes('kimaki') || vm.name.includes('brain')) {
+      // Killswitch coverage for every VM identity this repo provisions:
+      // kimaki (the agent VM) and secureagent-manager / secureagent-* —
+      // the historical VM names. `secureagent` alone matches all of them.
+      if (vm.name.includes('kimaki') || vm.name.includes('secureagent') || vm.name.includes('brain')) {
         console.log(`Stopping VM: ${vm.name}`);
         await compute.zone(vm.zone).instances().stop({ instance: vm.name });
       }
@@ -66,16 +67,14 @@ async function stopVMs() {
 }
 
 async function disableGCPBilling() {
-  console.log('Disabling GCP billing...');
-  
-  try {
-    const billing = await pubsub.topic('billing-info').publish({
-      data: Buffer.from(JSON.stringify({ budget: 0 }))
-    });
-    console.log('Billing disable command sent');
-  } catch (error) {
-    console.error('Error disabling billing:', error);
-  }
+  // Stop-only by design: programmatically DETACHING a billing account
+  // requires owner-level credentials the killswitch must never hold, and
+  // a mistaken detach is far harder to recover than a stopped VM. The old
+  // pubsub.topic('billing-info').publish() stub published to a topic
+  // nobody consumed — it logged "Billing has been disabled" while doing
+  // nothing, which is worse than not claiming it. VMs are stopped, the
+  // Discord webhook fires, and a human decides about billing.
+  console.log('Billing untouched (stop-only killswitch) — VM stop is the enforcement.');
 }
 
 export const budgetKillswitch = CloudEventsFunction(async (cloudevent) => {
@@ -114,7 +113,7 @@ export const budgetKillswitch = CloudEventsFunction(async (cloudevent) => {
         `✅ **Killswitch Complete**\n` +
         `- Cloud Run services terminated\n` +
         `- VMs stopped\n` +
-        `Billing has been disabled to prevent further charges.`
+        `Billing was NOT detached — VM stop is the enforcement. Review billing manually and detach only if the runaway continues.`
       );
 
       await disableGCPBilling();
