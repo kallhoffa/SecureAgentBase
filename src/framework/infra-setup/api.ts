@@ -135,6 +135,20 @@ const awaitOperation = async (token: string, operationName: string, log?: (msg: 
 export const createWorkloadIdentityPool = async (token: string, gcpProjectId: string, poolId: string, log: (msg: string) => void) => {
   log('Creating workload identity pool...');
   const poolFullName = `projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}`;
+  // GET-before-POST (Edit 3.2): a pre-provisioned pool must succeed with
+  // READ-ONLY permissions — the old POST-then-recover path needed create.
+  try {
+    const existing = await gcpApiFetch(
+      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}`,
+      token
+    );
+    if (existing?.name) {
+      log('Workload identity pool already exists — no write needed.');
+      return existing.name;
+    }
+  } catch {
+    // 404 = absent; create below.
+  }
   try {
     const pool = await gcpApiFetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools?workloadIdentityPoolId=${poolId}`,

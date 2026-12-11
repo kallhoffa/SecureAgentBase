@@ -2601,8 +2601,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   // billing from the test project, so this run must exercise the actual link
   // flow (check status → list accounts → link → verify) instead of faking
   // billingEnabled=true. This requires the e2e-test-runner SA to hold
-  // roles/billing.user on the billing account (see
-  // .github/workflows/generate-e2e-key.yml for the one-time grant).
+  // roles/billing.user on the billing account (granted out-of-band once;
+  // the workflow that used to do it, generate-e2e-key.yml, was deleted).
   const e2eBillingDoneRef = useRef(false);
   useEffect(() => {
     if (e2eBillingDoneRef.current) return;

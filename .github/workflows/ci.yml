@@ -18,6 +18,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege (round 19 review): no job inherits write scopes by default.
+permissions: {}
+
 jobs:
   check:
     name: ${{ matrix.name }}
@@ -106,9 +109,10 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Install CI tools (committed lockfile, no lifecycle scripts)
-        # rules-unit-testing (AGENTS.md pin 5.0.1) + firebase-tools both come
-        # from scripts/ci-tools's committed lockfile; --ignore-scripts runs
-        # no dependency lifecycle code (audit round 13).
+        # firebase-tools + rules-unit-testing@3.0.4 from scripts/ci-tools's
+        # committed lockfile; --ignore-scripts runs no dependency lifecycle
+        # code (round 13). The rules test resolves rules-unit-testing from
+        # this prefix (round 19 review).
         run: npm ci --ignore-scripts --prefix scripts/ci-tools
 
       - name: Run Firestore rules tests (emulator)

@@ -32,7 +32,7 @@ npx vitest run --filter "test-name-pattern"
 
 **Firestore rules tests** (require Firebase emulator):
 ```bash
-npm install @firebase/rules-unit-testing@5.0.1 --legacy-peer-deps
+npm install @firebase/rules-unit-testing@3.0.4 --legacy-peer-deps
 npm run test:rules       # firebase emulators:exec vitest
 ```
 These are excluded from `npm run test:ci` — run separately.
@@ -319,7 +319,6 @@ The following workflows run automatically:
 - **security-scan.yml** — On every PR: CodeQL (JS/TS analysis) + Semgrep (custom rules) + Trivy (secrets/config) + grep guard (raw Firestore check)
 - **firebase-deploy-staging.yml** — On push to `main` + `workflow_dispatch` (restricted to wizard user). Deploys hosting + Firestore rules.
 - **firebase-deploy.yml** — On version tags. Deploys to production.
-- **generate-e2e-key.yml** — On workflow_dispatch. Generates e2e test SA keys.
 - **ci.yml** — On every PR + push to main: `npm run check` (test:ci + lint + typecheck + build) + CLI build. **This is the source of truth for merge/deploy gating.** Local `npm run check` runs are optional fast feedback only — don't block a release on a local pass or fixate on a local timeout. Push a PR branch and let CI verify.
 
 For forks: ci.yml ships in `.github/workflows/`, so copies of this repo inherit the gate automatically. No per-fork setup.

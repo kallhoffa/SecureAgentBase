@@ -195,21 +195,66 @@ jobs:
           # vars.GCP_WIF_PROVIDER) and THIS repository.
           STAGING_POOL="${{ vars.GCP_WIF_PROVIDER }}"
           STAGING_POOL="${STAGING_POOL%/providers/*}"
-          # Dedicated provider (audit round 16): attribute.repository alone
-          # trusts EVERY workflow ref in the repo. e2e-runner-provider adds a
-          # CEL condition restricting repository AND ref (main pushes + v*
-          # release tags — the only triggers that run the e2e gate), plus a
-          # constant attribute only THIS provider mints, so the SA binding
-          # cannot be reached through the broad github-provider.
-          gcloud iam workload-identity-pools providers create-oidc e2e-runner-provider \
-            --project "${{ vars.FIREBASE_PROJECT_ID_STAGING }}" --location=global \
-            --workload-identity-pool=firebase-deploy-pool \
-            --issuer-uri="https://token.actions.githubusercontent.com" \
-            --attribute-mapping="google.subject=assertion.sub,attribute.e2e_runner='allowed'" \
-            --attribute-condition="assertion.repository == '${{ github.repository }}' && (assertion.ref.startsWith('refs/heads/main') || assertion.ref.startsWith('refs/tags/v'))" \
-            2>/dev/null || true
+          STAGING_PROJECT="${{ vars.FIREBASE_PROJECT_ID_STAGING }}"
+          EXPECTED_ISSUER="https://token.actions.githubusercontent.com"
+          EXPECTED_CONDITION="assertion.repository == '${{ github.repository }}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'))"
+          EXPECTED_MAPPING="google.subject=assertion.sub,attribute.e2e_runner='allowed'"
+
+          # Read-first (round 19 review): if e2e-runner-provider already
+          # exists and matches the exact anchored condition + mapping +
+          # issuer, zero write permission is needed on STAGING_PROJECT.
+          # Otherwise create or update (no || true) and fail-closed verify
+          # the live provider config.
+          PROV_OK=false
+          if PROV_JSON=$(gcloud iam workload-identity-pools providers describe e2e-runner-provider \
+              --project "$STAGING_PROJECT" --location=global \
+              --workload-identity-pool=firebase-deploy-pool --format=json 2>/dev/null); then
+            if echo "$PROV_JSON" | jq -e \
+                --arg issuer "$EXPECTED_ISSUER" \
+                --arg cond "$EXPECTED_CONDITION" \
+                '.state == "ACTIVE"
+                 and ((.disabled // false) == false)
+                 and .oidc.issuerUri == $issuer
+                 and .attributeMapping["google.subject"] == "assertion.sub"
+                 and .attributeMapping["attribute.e2e_runner"] == "'\''allowed'\''"
+                 and .attributeCondition == $cond' >/dev/null 2>&1; then
+              PROV_OK=true
+            else
+              gcloud iam workload-identity-pools providers update-oidc e2e-runner-provider \
+                --project "$STAGING_PROJECT" --location=global \
+                --workload-identity-pool=firebase-deploy-pool \
+                --issuer-uri="$EXPECTED_ISSUER" \
+                --attribute-mapping="$EXPECTED_MAPPING" \
+                --attribute-condition="$EXPECTED_CONDITION"
+            fi
+          else
+            gcloud iam workload-identity-pools providers create-oidc e2e-runner-provider \
+              --project "$STAGING_PROJECT" --location=global \
+              --workload-identity-pool=firebase-deploy-pool \
+              --issuer-uri="$EXPECTED_ISSUER" \
+              --attribute-mapping="$EXPECTED_MAPPING" \
+              --attribute-condition="$EXPECTED_CONDITION"
+          fi
+          if [ "$PROV_OK" != "true" ]; then
+            PROV_JSON=$(gcloud iam workload-identity-pools providers describe e2e-runner-provider \
+              --project "$STAGING_PROJECT" --location=global \
+              --workload-identity-pool=firebase-deploy-pool --format=json)
+            echo "$PROV_JSON" | jq -e \
+              --arg issuer "$EXPECTED_ISSUER" \
+              --arg cond "$EXPECTED_CONDITION" \
+              '.state == "ACTIVE"
+               and ((.disabled // false) == false)
+               and .oidc.issuerUri == $issuer
+               and .attributeMapping["google.subject"] == "assertion.sub"
+               and .attributeMapping["attribute.e2e_runner"] == "'\''allowed'\''"
+               and .attributeCondition == $cond' >/dev/null || {
+              echo "::error::e2e-runner-provider failed post-write verification."
+              exit 1
+            }
+          fi
+          EXPECTED_WIF_MEMBER="principalSet://iam.googleapis.com/${STAGING_POOL}/attribute.e2e_runner/allowed"
           gcloud iam service-accounts add-iam-policy-binding "$E2E_SA" \
-            --member="principalSet://iam.googleapis.com/${STAGING_POOL}/attribute.e2e_runner/allowed" \
+            --member="$EXPECTED_WIF_MEMBER" \
             --role="roles/iam.workloadIdentityUser" \
             --project "$PROJECT"
           RUNTIME_SA="secureagent-runtime@${PROJECT}.iam.gserviceaccount.com"
@@ -219,6 +264,27 @@ jobs:
             --member="serviceAccount:${E2E_SA}" \
             --role="roles/iam.serviceAccountUser" \
             --project "$PROJECT" 2>/dev/null || true
+
+          # Firebase + web-app pre-provisioning (round 19 review): the
+          # runtime identity holds only read-only firebase.viewer — this
+          # step (trusted bootstrap) ensures the test project is a Firebase
+          # project with both web apps so stepFirebase never needs writes.
+          BOOTSTRAP_TOKEN=$(gcloud auth print-access-token)
+          echo "::add-mask::$BOOTSTRAP_TOKEN"
+          curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+            "https://firebase.googleapis.com/v1beta1/projects/$PROJECT" >/dev/null 2>&1 || \
+            curl -sf -X POST -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+              "https://firebase.googleapis.com/v1beta1/projects/$PROJECT:addFirebase" >/dev/null || true
+          WEB_APPS=$(curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+            "https://firebase.googleapis.com/v1beta1/projects/$PROJECT/webApps" 2>/dev/null || echo '{}')
+          for app_name in staging production; do
+            if ! echo "$WEB_APPS" | jq -e --arg n "$app_name" '(.apps // []) | any(.displayName == $n)' >/dev/null 2>&1; then
+              curl -sf -X POST -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H "Content-Type: application/json" \
+                -d "{\"displayName\":\"${app_name}\"}" \
+                "https://firebase.googleapis.com/v1beta1/projects/$PROJECT/webApps" >/dev/null || true
+            fi
+          done
+          unset BOOTSTRAP_TOKEN
           # Legacy revocation (audit rounds 9-13): strip EVERY project-level
           # binding of the staging deploy SA; strip the forbidden legacy
           # roles from the e2e identity; strip SA-level bindings of the
@@ -226,11 +292,20 @@ jobs:
           for role in $(gcloud projects get-iam-policy "$PROJECT" --format=json 2>/dev/null \
               | jq -r --arg deploy "$DEPLOY_SA" '.bindings[]? | select((.members // []) | any(. == "serviceAccount:" + $deploy)) | .role'); do
             gcloud projects remove-iam-policy-binding "$PROJECT" \
-              --member="serviceAccount:${DEPLOY_SA}" --role="${role}" >/dev/null 2>&1 || true
+              --member="serviceAccount:${DEPLOY_SA}" --role="${role}" --all >/dev/null 2>&1 || true
           done
-          for role in roles/iam.securityAdmin roles/resourcemanager.projectIamAdmin roles/iam.serviceAccountAdmin roles/iam.roleAdmin roles/iam.workloadIdentityPoolAdmin roles/iam.serviceAccountTokenCreator roles/iam.serviceAccountUser "projects/${PROJECT}/roles/e2eProjectPolicyEditor"; do
+          # Dynamic off-allowlist strip (round 19 review): ANY stale role
+          # outside E2E_ALLOWED is revoked automatically, not a fixed list.
+          E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin'
+          for role in $(gcloud projects get-iam-policy "$PROJECT" --format=json 2>/dev/null \
+              | jq -r --arg e2e "${E2E_SA}" --arg allowed "$E2E_ALLOWED" '
+                  ($allowed | split(" ")) as $ok
+                  | .bindings[]?
+                  | select((.members // []) | any(. == "serviceAccount:" + $e2e))
+                  | select(.role as $r | $ok | index($r) | not)
+                  | .role' | sort -u); do
             gcloud projects remove-iam-policy-binding "$PROJECT" \
-              --member="serviceAccount:${E2E_SA}" --role="${role}" >/dev/null 2>&1 || true
+              --member="serviceAccount:${E2E_SA}" --role="${role}" --all >/dev/null 2>&1 || true
           done
           for sa_email in "$E2E_SA" "$RUNTIME_SA"; do
             for member_role in $(gcloud iam service-accounts get-iam-policy "$sa_email" --project "$PROJECT" --format=json 2>/dev/null \
@@ -284,66 +359,62 @@ jobs:
               exit 1
             fi
           done
-          # Inherited-grant verification (audit round 13): project policy
-          # reads omit org/folder/ancestor bindings — a role inherited from
-          # above survives the checks above. Policy Analyzer resolves the
-          # EFFECTIVE grants across the full ancestry; a command failure
-          # fails the job (never read as clean).
-          if ! ANALYSIS=$(gcloud asset analyze-iam-policy --project "$PROJECT" \
-              --full-resource-name="//cloudresourcemanager.googleapis.com/projects/$PROJECT" \
-              --format=json 2>/dev/null); then
-            echo "::error::Policy Analyzer unavailable — cannot verify INHERITED grants (fail closed)."
+          # Ancestor-aware inherited-grant verification (round 19 review):
+          # project-scoped Policy Analyzer never sees org/folder
+          # inheritance, and without --show-response the gcloud wrapper
+          # does not emit mainAnalysis. Standalone personal projects
+          # fail-closed assert zero org/folder parents; org/folder
+          # projects run the analyzer at the actual ancestor scope.
+          if ! ANCESTORS=$(gcloud projects get-ancestors "$PROJECT" --format=json 2>/dev/null); then
+            echo "::error::gcloud projects get-ancestors failed — cannot verify whether org/folder policies apply (fail closed)."
             exit 1
           fi
-          if ! echo "$ANALYSIS" | jq empty 2>/dev/null; then
-            echo "::error::unparseable Policy Analyzer output — refusing to declare the identities clean."
+          if ! echo "$ANCESTORS" | jq -e 'type == "array" and length >= 1' >/dev/null 2>&1; then
+            echo "::error::unparseable project ancestry — refusing to declare inherited grants clean."
             exit 1
           fi
-          # Fail closed on incomplete/empty analysis (audit round 14): a
-          # legit project ALWAYS reports the identities' project-level
-          # bindings — an empty result means the query misbehaved.
-          if ! echo "$ANALYSIS" | jq -e '.mainAnalysis.analysisResults | type == "array" and length > 0' >/dev/null; then
-            echo "::error::Policy Analyzer returned no analysis results — refusing to declare the identities clean."
-            exit 1
-          fi
-          # Identity-specific ALLOWLIST (audit round 14): the e2e identity
-          # may hold only the seven Option C roles; the staging deploy SA
-          # may hold NOTHING. Any other effective/inherited role —
-          # editor, custom roles, anything — fails the job.
-          # Fail closed on incomplete exploration or analysis errors
-          # (audit round 15): a partially-explored analysis must never read
-          # as clean.
-          if ! echo "$ANALYSIS" | jq -e '(.mainAnalysis.fullyExplored // false) == true' >/dev/null; then
-            echo "::error::Policy Analyzer did not fully explore the ancestry — refusing to declare the identities clean."
-            exit 1
-          fi
-          if echo "$ANALYSIS" | jq -e '(.nonCriticalErrors // []) | length > 0' >/dev/null; then
-            echo "::error::Policy Analyzer reported errors:"
-            echo "$ANALYSIS" | jq -r '.nonCriticalErrors[]? | (.description // (. | tostring))'
-            exit 1
-          fi
-          # iamBinding is a SINGLE object per analysis result (audit round
-          # 15): reading it as an array missed every binding.
-          INHERITED=$(echo "$ANALYSIS" | jq -r \
-            --arg deploy "serviceAccount:${DEPLOY_SA}" --arg e2e "serviceAccount:${E2E_SA}" --arg allowed "$E2E_ALLOWED" '
-            ($allowed | split(" ")) as $ok
-            | .mainAnalysis.analysisResults[]?
-            | .iamBinding as $b
-            | select(($b.members // []) | any(. == $deploy or . == $e2e))
-            | ($b.role // "?") as $r
-            | (.iamBinding.attachmentPoint // .attachmentPoint // "unknown") as $ap
-            | if ($b.members | any(. == $deploy)) then
-                "DEPLOY-SA INHERITED (identity split — ANY role is a leak): " + $r + " at: " + $ap
-              elif ($ok | index($r) | not) then
+          ORG_ID=$(echo "$ANCESTORS" | jq -r '.[] | select(.type == "organization") | .id' | head -n1)
+          TOP_FOLDER_ID=$(echo "$ANCESTORS" | jq -r '.[] | select(.type == "folder") | .id' | tail -n1)
+          if [ -z "$ORG_ID" ] && [ -z "$TOP_FOLDER_ID" ]; then
+            echo "$ANCESTORS" | jq -e 'length == 1 and .[0].type == "project"' >/dev/null || {
+              echo "::error::unexpected ancestor shape: $ANCESTORS"
+              exit 1
+            }
+            echo "Standalone project verified (no organization or folder ancestors — no inherited IAM possible)."
+          else
+            SCOPE_FLAG=(--folder="$TOP_FOLDER_ID")
+            [ -n "$ORG_ID" ] && SCOPE_FLAG=(--organization="$ORG_ID")
+            if ! ANALYSIS=$(gcloud asset analyze-iam-policy "${SCOPE_FLAG[@]}" \
+                --full-resource-name="//cloudresourcemanager.googleapis.com/projects/$PROJECT" \
+                --show-response --format=json 2>/dev/null); then
+              echo "::error::Policy Analyzer unavailable at ancestor scope — cannot verify inherited grants (fail closed)."
+              exit 1
+            fi
+            echo "$ANALYSIS" | jq -e '(.mainAnalysis.fullyExplored // false) == true and (.mainAnalysis.analysisResults | type == "array" and length > 0) and ((.nonCriticalErrors // []) | length == 0)' >/dev/null || {
+              echo "::error::Policy Analyzer incomplete or errored — refusing to declare inherited grants clean."
+              exit 1
+            }
+            INHERITED=$(echo "$ANALYSIS" | jq -r \
+              --arg deploy "serviceAccount:${DEPLOY_SA}" --arg e2e "serviceAccount:${E2E_SA}" --arg allowed "$E2E_ALLOWED" '
+              ($allowed | split(" ")) as $ok
+              | .mainAnalysis.analysisResults[]?
+              | .iamBinding as $b
+              | select(($b.members // []) | any(. == $deploy or . == $e2e))
+              | ($b.role // "?") as $r
+              | (.attachedResourceFullName // "unknown") as $ap
+              | if ($b.members | any(. == $deploy)) then
+                  "DEPLOY-SA INHERITED (identity split — ANY role is a leak): " + $r + " at: " + $ap
+                elif ($ok | index($r) | not) then
                 "E2E-IDENTITY INHERITED (not on the allowlist): " + $r + " at: " + $ap
-              else empty end
-          ')
-          if [ -n "$INHERITED" ]; then
-            echo "::error::INHERITED grants found via Policy Analyzer — remove them at their source:"
-            echo "$INHERITED"
-            exit 1
+                else empty end
+            ')
+            if [ -n "$INHERITED" ]; then
+              echo "::error::INHERITED grants found via Policy Analyzer — remove them at their source:"
+              echo "$INHERITED"
+              exit 1
+            fi
+            echo "No unauthorized inherited org/folder grants (Policy Analyzer verified)."
           fi
-          echo "No inherited org/folder grants on the runtime identities (Policy Analyzer verified)."
           echo "Runtime identities verified clean (allowlist enforced; identity split holds)."
       - name: Use default hosting site for staging
         run: jq 'del(.hosting.site)' firebase.json > firebase.tmp.json && mv firebase.tmp.json firebase.json
@@ -481,13 +552,15 @@ jobs:
           }
 
           echo "$POLICY" | jq -e --arg deploy "serviceAccount:${DEPLOY_SA}" \
-            '(.bindings[]? | select((.members // []) | any(. == $deploy))) == null' >/dev/null || {
+            '([.bindings[]? | select((.members // []) | any(. == $deploy))] | length) == 0' >/dev/null || {
             echo "::error::the staging deploy SA still holds roles on the E2E project — remove them in GCP IAM."
             exit 1
           }
           echo "E2E identity runtime roles verified (read-only checks; identity split holds)."
 
       - name: Generate e2e GCP token (ambient e2e identity)
+        # Fork guard (round 19 review).
+        if: vars.E2E_GCP_PROJECT_ID != ''
         id: gen-e2e-token
         run: |
           if [ -n "${{ vars.E2E_GCP_PROJECT_ID }}" ]; then
@@ -547,7 +620,7 @@ jobs:
           (github.event_name == 'push' && steps.cli-filter.outputs.cli == 'true') ||
           (github.event_name == 'workflow_dispatch' && (github.event.inputs.e2e_type == 'cli' || github.event.inputs.e2e_type == 'all'))
         run: |
-          cd cli && npm ci && npm run build && npm pack
+          cd cli && npm ci --ignore-scripts && npm run build && npm pack
           ls -la *.tgz
 
       - name: Run CLI E2E Tests

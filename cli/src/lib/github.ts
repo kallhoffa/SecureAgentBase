@@ -1,5 +1,5 @@
 import type { AuthClient } from './auth.js';
-import { gcpFetch, createServiceAccount, grantRole } from './gcp.js';
+import { gcpFetch, createServiceAccount, grantRole, getProject } from './gcp.js';
 
 export async function githubFetch(
   pat: string,
@@ -106,7 +106,6 @@ export async function setupOidc(
   const poolId = 'firebase-deploy-pool';
   const providerId = 'github-provider';
   const poolName = `projects/${projectId}/locations/global/workloadIdentityPools/${poolId}`;
-  const providerName = `projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
   // Canonical pool resource via GET (Option C review): the returned name
   // carries the NUMERIC project number, which principalSet:// references
   // require — string project IDs in principalSet are INVALID_ARGUMENT.
@@ -130,9 +129,43 @@ export async function setupOidc(
   } catch (e: any) {
     if (!e.message?.includes('409') && !e.message?.includes('ALREADY_EXISTS') && !e.message?.includes('PERMISSION_DENIED')) throw e;
   }
+  // Fresh-project path: the pre-create GET 404'd, so canonicalPoolName may
+  // still carry the string project ID. Re-read the created pool; if that is
+  // still unavailable, resolve the numeric project number via CRM and
+  // rebuild the resource name — principalSet:// requires the NUMBER
+  // (string IDs are INVALID_ARGUMENT).
+  if (canonicalPoolName === poolName) {
+    try {
+      const pool = await gcpFetch(auth, `https://iam.googleapis.com/v1/${poolName}`);
+      if (pool?.name) canonicalPoolName = pool.name;
+    } catch {
+      // fall through to the project-number fallback
+    }
+  }
+  if (canonicalPoolName === poolName) {
+    const project = await getProject(auth, projectId);
+    const projectNumber = project?.projectNumber ? String(project.projectNumber) : '';
+    if (projectNumber) {
+      canonicalPoolName = `projects/${projectNumber}/locations/global/workloadIdentityPools/${poolId}`;
+    }
+  }
 
-  // Create WIF provider
+  // Create WIF provider — GET-first: an existing provider with the right
+  // condition needs zero write permission (read-only e2e identity path).
+  const expectedCondition = `assertion.repository == '${repoFullName}'`;
+  let providerReady = false;
   try {
+    const existing = await gcpFetch(
+      auth,
+      `https://iam.googleapis.com/v1/projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`
+    );
+    if (existing?.attributeCondition === expectedCondition) {
+      providerReady = true; // Already correct — skip POST and PATCH entirely.
+    }
+  } catch {
+    // 404 = provider absent; create below.
+  }
+  if (!providerReady) try {
     await gcpFetch(auth, `https://iam.googleapis.com/v1/projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers?workloadIdentityPoolProviderId=${providerId}`, {
       method: 'POST',
       body: {
@@ -222,5 +255,5 @@ export async function setupOidc(
     }
   }
 
-  return { wifPoolName: poolName, wifProviderName: providerName, saStagingEmail, saProductionEmail };
+  return { wifPoolName: canonicalPoolName, wifProviderName: `${canonicalPoolName}/providers/${providerId}`, saStagingEmail, saProductionEmail };
 }

@@ -14,7 +14,20 @@ const isReady = () => !!testEnv;
 
 beforeAll(async () => {
   try {
-    const mod = await import('@firebase/rules-unit-testing');
+    let mod;
+    try {
+      mod = await import('@firebase/rules-unit-testing');
+    } catch {
+      // CI installs the pinned package under scripts/ci-tools (round 19
+      // review): no root lockfile surgery, no firebase@12 peer conflict.
+      const { createRequire } = await import('node:module');
+      const { resolve } = await import('node:path');
+      const req = createRequire(import.meta.url);
+      const resolved = req.resolve('@firebase/rules-unit-testing', {
+        paths: [resolve('scripts/ci-tools')],
+      });
+      mod = req(resolved);
+    }
     assertSucceeds = mod.assertSucceeds;
     assertFails = mod.assertFails;
     const rules = readFileSync(RULES_PATH, 'utf8');
