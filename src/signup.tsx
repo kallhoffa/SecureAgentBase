@@ -2,6 +2,7 @@ import { useState, FormEvent } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from './firestore-utils/auth-context';
 import { LEGAL_URLS } from './legal-urls';
+import { getSafeReturnUrl } from './utils/safe-return-url';
 
 const Signup: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -15,7 +16,7 @@ const Signup: React.FC = () => {
 
   const handleSuccess = (): void => {
     const params = new URLSearchParams(location.search);
-    const returnUrl = params.get('returnUrl') || '/';
+    const returnUrl = getSafeReturnUrl(params.get('returnUrl'));
     navigate(returnUrl);
   };
 

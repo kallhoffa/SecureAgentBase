@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from 'react-router';
 import { ReactNode } from 'react';
 import { useAuth } from '../firestore-utils/auth-context';
+import { getSafeReturnUrl } from '../utils/safe-return-url';
 import { Loader2 } from 'lucide-react';
 
 interface RequireAuthProps {
@@ -48,10 +49,12 @@ export const RedirectIfAuthed: React.FC<RedirectIfAuthedProps> = ({ children }) 
   if (user) {
     // If a returnUrl is present (user was trying to reach a protected route),
     // send them there; otherwise default to /profile for the /login landing flow.
+    // getSafeReturnUrl rejects absolute/protocol-relative/backslash URLs —
+    // the value is attacker-controlled query input.
     const params = new URLSearchParams(location.search);
-    const returnUrl = params.get('returnUrl');
-    if (returnUrl) {
-      return <Navigate to={returnUrl} replace />;
+    const safeUrl = getSafeReturnUrl(params.get('returnUrl'));
+    if (safeUrl !== '/') {
+      return <Navigate to={safeUrl} replace />;
     }
     return <Navigate to="/profile" replace />;
   }

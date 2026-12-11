@@ -31,14 +31,13 @@ FIREBASE_PRODUCTION_CONFIG=$(curl -sf "http://metadata.google.internal/computeMe
 VITE_APP_NAME=$(curl -sf "http://metadata.google.internal/computeMetadata/v1/instance/attributes/vite_app_name" -H "Metadata-Flavor: Google")
 TEMPLATE_REPO=$(curl -sf "http://metadata.google.internal/computeMetadata/v1/instance/attributes/template_repo" -H "Metadata-Flavor: Google")
 OPENCODE_MODEL=$(curl -sf "http://metadata.google.internal/computeMetadata/v1/instance/attributes/opencode_model" -H "Metadata-Flavor: Google")
-OPENCODE_AUTH_JSON=$(curl -sf "http://metadata.google.internal/computeMetadata/v1/instance/attributes/opencode_auth_json" -H "Metadata-Flavor: Google")
 # Secret values (GITHUB_PAT / DISCORD_BOT_TOKEN) are NOT carried in VM metadata —
 # they are fetched from Secret Manager below via the metadata-server identity.
 # The agent SA is identity-only (map #36 decision #6): no gcp_sa_key
 # metadata, no key file on disk — the SA authenticates via the metadata server.
 
 # Clean up any potential HTML responses from failed requests or unconfigured metadata
-for var in FIREBASE_STAGING FIREBASE_PRODUCTION DISCORD_GUILD_ID GCP_WIF_PROVIDER GCP_SA_STAGING GCP_SA_PRODUCTION FIREBASE_STAGING_CONFIG FIREBASE_PRODUCTION_CONFIG VITE_APP_NAME TEMPLATE_REPO OPENCODE_MODEL OPENCODE_AUTH_JSON; do
+for var in FIREBASE_STAGING FIREBASE_PRODUCTION DISCORD_GUILD_ID GCP_WIF_PROVIDER GCP_SA_STAGING GCP_SA_PRODUCTION FIREBASE_STAGING_CONFIG FIREBASE_PRODUCTION_CONFIG VITE_APP_NAME TEMPLATE_REPO OPENCODE_MODEL; do
   val=${!var}
   if [[ "$val" =~ "<html" || "$val" =~ "<!" || "$val" =~ "<HTML" ]]; then
     eval "$var=\"\""
@@ -499,36 +498,30 @@ cat > "/root/.kimaki/projects/$REPO_NAME/opencode.json" << 'OPENCODEEOF'
 OPENCODEEOF
 sed -i "s|__OPENCODE_MODEL__|$OPENCODE_MODEL|" "/root/.kimaki/projects/$REPO_NAME/opencode.json"
 
-# Optional opencode provider credentials (free gateway tokens) passed as
-# validated JSON via opencode_auth_json metadata. never written to the serial
-# console — only a SET/UNSET marker. If absent, the operator provides them on
-# the VM (SSH `opencode auth login`, or copy auth.json from another machine).
-if [ -n "$OPENCODE_AUTH_JSON" ] && printf '%s' "$OPENCODE_AUTH_JSON" | jq -e . >/dev/null 2>&1; then
-  mkdir -p /root/.local/share/opencode
-  printf '%s' "$OPENCODE_AUTH_JSON" > /root/.local/share/opencode/auth.json
-  chmod 600 /root/.local/share/opencode/auth.json
-  echo "OPENCODE_AUTH=SET" > /dev/ttyS0 2>/dev/null || true
-else
-  echo "OPENCODE_AUTH=UNSET" > /dev/ttyS0 2>/dev/null || true
-fi
+# Opencode provider credentials are NEVER delivered through VM metadata
+# (invariant §2: instance metadata is readable by anything on the machine
+# with the metadata-server IP). If the operator wants a gateway token on
+# the VM, the paths are: SSH in and run `opencode auth login`, or copy an
+# auth.json from another machine. This marker records the state only.
+echo "OPENCODE_AUTH=UNSET (SSH 'opencode auth login' to add credentials)" > /dev/ttyS0 2>/dev/null || true
 
 # Install agent skills globally — opencode and Claude Code auto-discover these dirs.
+# Source: ONLY the template repo's own vendored .opencode/skills/ copy (already
+# fetched with the repo clone). The former unpinned root-level skills-repo
+# clone is gone: cloning a floating third-party remote at boot as root is a
+# supply-chain hole (no commit pin, no checksum), and the repo's skills set
+# is curated anyway.
 SKILLS_DIR=/root/.config/opencode/skills
-mkdir -p "$SKILLS_DIR" /tmp/sab-skills-tmp
-# 1) Matt Pocock engineering skills (MIT licensed): tdd, code-review, diagnosing-bugs, research, prototype, etc.
-if [ ! -d "$SKILLS_DIR/tdd" ] && git clone --depth 1 https://github.com/mattpocock/skills.git /tmp/sab-skills-tmp/matt-skills > /dev/null 2>&1; then
-  cp -r /tmp/sab-skills-tmp/matt-skills/skills/engineering/. "$SKILLS_DIR/" 2>/dev/null || true
-fi
-# 2) SecureAgentBase skills: reuse the local project copy, else clone the template repo.
+mkdir -p "$SKILLS_DIR"
 if [ -d "/root/.kimaki/projects/$REPO_NAME/.opencode/skills" ]; then
   cp -r "/root/.kimaki/projects/$REPO_NAME/.opencode/skills/." "$SKILLS_DIR/" 2>/dev/null || true
-elif git clone --depth 1 https://github.com/kallhoffa/SecureAgentBase.git /tmp/sab-skills-tmp/sab > /dev/null 2>&1; then
-  cp -r /tmp/sab-skills-tmp/sab/.opencode/skills/. "$SKILLS_DIR/" 2>/dev/null || true
+elif git clone --depth 1 "https://github.com/${TEMPLATE_OWNER}/${TEMPLATE_NAME}.git" /tmp/sab-skills-tmp > /dev/null 2>&1; then
+  cp -r /tmp/sab-skills-tmp/.opencode/skills/. "$SKILLS_DIR/" 2>/dev/null || true
+  rm -rf /tmp/sab-skills-tmp
 fi
-# 3) Claude Code compatibility mirror.
+# Claude Code compatibility mirror.
 mkdir -p /root/.claude/skills
 cp -r "$SKILLS_DIR/." /root/.claude/skills/ 2>/dev/null || true
-rm -rf /tmp/sab-skills-tmp
 
 # Write sensitive env vars to a restricted file, referenced by systemd
 cat > /root/.kimaki/env << ENVEOF

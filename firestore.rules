@@ -2,11 +2,11 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
     function isAuthenticated() {
       return request.auth != null;
     }
-    
+
     match /posts/{postId} {
       allow read: if true;
       allow create: if isAuthenticated()
@@ -19,10 +19,35 @@ service cloud.firestore {
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.authorName is string
         && request.resource.data.authorName.size() <= 100;
-      allow update, delete: if isAuthenticated()
-        && resource.data.authorId == request.auth.uid;
+      allow update: if isAuthenticated()
+        // Field bounds re-checked against the merged doc on every write.
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.content.size() <= 3000
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() <= 100
+        // The author field is immutable.
+        && request.resource.data.authorId == resource.data.authorId
+        && (
+          // Authors can edit their own posts...
+          resource.data.authorId == request.auth.uid
+          // ...and ANY authenticated user may do exactly one thing to a
+          // post they don't own: increment replyCount (addReply writes via
+          // safeUpdate, which also stamps updatedAt + updatedBy). The key
+          // set is pinned, the increment is exact, and updatedBy must be
+          // the caller — nobody can reach for title/content/authorId.
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replyCount', 'updatedAt', 'updatedBy'])
+            && request.resource.data.replyCount == ('replyCount' in resource.data ? resource.data.replyCount + 1 : 1)
+            && request.resource.data.updatedBy == request.auth.uid
+          )
+        );
+      allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
     }
-    
+
     match /replies/{replyId} {
       allow read: if true;
       allow create: if isAuthenticated()
@@ -34,32 +59,50 @@ service cloud.firestore {
         && request.resource.data.authorName is string
         && request.resource.data.authorName.size() <= 100
         && exists(/databases/$(database)/documents/posts/$(request.resource.data.postId));
-      allow update, delete: if isAuthenticated()
+      allow update: if isAuthenticated()
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.content.size() <= 2000
+        && request.resource.data.postId is string
+        // postId and authorId are immutable.
+        && request.resource.data.postId == resource.data.postId
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() <= 100
         && resource.data.authorId == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
     }
-    
+
+    // Self-read only: a signed-in user must not be able to enumerate the
+    // user base or discover which UIDs hold the admin role.
     match /users/{userId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && userId == request.auth.uid;
       allow write: if isAuthenticated() && userId == request.auth.uid;
     }
-    
+
     match /admins/{userId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && userId == request.auth.uid;
       allow write: if false;
     }
 
+    // Guardrails parity: safeCreate/safeUpdate/safeQuery stamp and filter
+    // on createdBy — the rules MUST gate the same field (the previous
+    // resource.data.userId check never matched and denied every access).
     match /projects/{projectId} {
-      allow read, write: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow read, write: if isAuthenticated() && resource.data.createdBy == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.createdBy == request.auth.uid;
     }
 
     match /tasks/{taskId} {
-      allow read, write: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow read, write: if isAuthenticated() && resource.data.createdBy == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.createdBy == request.auth.uid;
     }
 
     match /featureFlags/{flagId} {
       allow read: if isAuthenticated();
+      // get() from within rules is evaluated server-side and is not subject
+      // to the admins match above — the admin role check keeps working with
+      // self-only admin reads.
       allow write: if isAuthenticated() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
     }
 
