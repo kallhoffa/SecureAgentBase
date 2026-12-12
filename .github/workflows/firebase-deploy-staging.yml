@@ -174,10 +174,12 @@ jobs:
           TEST_CONDITION="assertion.repository == '${TEST_REPO}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+\$'))"
           TEST_MAPPING="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.ref=assertion.ref"
 
-          # Read-first + fail-closed verify (audit round 19): github-provider
+          # Read-first + fail-closed verify (audit rounds 19-22): github-provider
           # grants deploy SAs firebase.admin + datastore.owner on the E2E
-          # project, so it MUST restrict ref to main + strict semver tags,
-          # never repository-only.
+          # project. Verify exact config (ACTIVE, enabled, no AWS/SAML, no
+          # custom jwksJson, exact 4-key mapping, GitHub issuer, ref-restricted
+          # CEL); on drift, reject non-OIDC or clear custom JWKS via empty file
+          # + update-oidc and post-verify.
           TEST_PROV_OK=false
           if TEST_PROV_JSON=$(gcloud iam workload-identity-pools providers describe github-provider \
               --project "$PROJECT" --location=global \
@@ -187,20 +189,34 @@ jobs:
                 --arg cond "$TEST_CONDITION" \
                 '.state == "ACTIVE"
                  and ((.disabled // false) == false)
-                 and .oidc.issuerUri == $issuer
+                 and (.aws == null)
+                 and (.saml == null)
+                 and ((.oidc.issuerUri // "") == $issuer)
+                 and ((.oidc.jwksJson // "") == "")
+                 and (((.attributeMapping // {}) | keys | sort) == ["attribute.actor", "attribute.ref", "attribute.repository", "google.subject"])
                  and .attributeMapping["google.subject"] == "assertion.sub"
                  and .attributeMapping["attribute.actor"] == "assertion.actor"
                  and .attributeMapping["attribute.repository"] == "assertion.repository"
                  and .attributeMapping["attribute.ref"] == "assertion.ref"
-                 and .attributeCondition == $cond' >/dev/null 2>&1; then
+                 and ((.attributeCondition // "") == $cond)' >/dev/null 2>&1; then
               TEST_PROV_OK=true
             else
+              if echo "$TEST_PROV_JSON" | jq -e '.aws != null or .saml != null' >/dev/null 2>&1; then
+                echo "::error::test-project github-provider has non-OIDC (AWS/SAML) config — refusing to bind deploy SAs."
+                exit 1
+              fi
+              EMPTY_JWK=$(mktemp)
+              rc=0
               gcloud iam workload-identity-pools providers update-oidc github-provider \
                 --project "$PROJECT" --location=global \
                 --workload-identity-pool=firebase-deploy-pool \
+                --no-disabled \
                 --issuer-uri="$TEST_ISSUER" \
+                --jwk-json-path="$EMPTY_JWK" \
                 --attribute-mapping="$TEST_MAPPING" \
-                --attribute-condition="$TEST_CONDITION"
+                --attribute-condition="$TEST_CONDITION" || rc=$?
+              rm -f "$EMPTY_JWK"
+              [ "$rc" -eq 0 ] || exit "$rc"
             fi
           else
             gcloud iam workload-identity-pools providers create-oidc github-provider \
@@ -219,12 +235,16 @@ jobs:
               --arg cond "$TEST_CONDITION" \
               '.state == "ACTIVE"
                and ((.disabled // false) == false)
-               and .oidc.issuerUri == $issuer
+               and (.aws == null)
+               and (.saml == null)
+               and ((.oidc.issuerUri // "") == $issuer)
+               and ((.oidc.jwksJson // "") == "")
+               and (((.attributeMapping // {}) | keys | sort) == ["attribute.actor", "attribute.ref", "attribute.repository", "google.subject"])
                and .attributeMapping["google.subject"] == "assertion.sub"
                and .attributeMapping["attribute.actor"] == "assertion.actor"
                and .attributeMapping["attribute.repository"] == "assertion.repository"
                and .attributeMapping["attribute.ref"] == "assertion.ref"
-               and .attributeCondition == $cond' >/dev/null || {
+               and ((.attributeCondition // "") == $cond)' >/dev/null || {
               echo "::error::test-project github-provider failed post-write verification."
               exit 1
             }
@@ -236,9 +256,13 @@ jobs:
             echo "::error::Failed to list WIF providers in test-project firebase-deploy-pool (fail closed)."
             exit 1
           fi
-          EXTRA_PROVS=$(echo "$TEST_PROVS_JSON" | jq -r '.[] | select(.state == "ACTIVE" and ((.name | split("/") | last) != "github-provider")) | .name')
+          if ! echo "$TEST_PROVS_JSON" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
+            echo "::error::Unparseable or empty provider list for test-project firebase-deploy-pool (fail closed)."
+            exit 1
+          fi
+          EXTRA_PROVS=$(echo "$TEST_PROVS_JSON" | jq -r '.[] | select((.state // "") != "DELETED" and ((.name // "" | split("/") | last) != "github-provider")) | .name')
           if [ -n "$EXTRA_PROVS" ]; then
-            echo "::error::Unexpected active WIF provider(s) in test-project firebase-deploy-pool:"
+            echo "::error::Unexpected non-deleted WIF provider(s) in test-project firebase-deploy-pool:"
             echo "$EXTRA_PROVS"
             exit 1
           fi
@@ -280,18 +304,32 @@ jobs:
                 --arg cond "$EXPECTED_CONDITION" \
                 '.state == "ACTIVE"
                  and ((.disabled // false) == false)
-                 and .oidc.issuerUri == $issuer
+                 and (.aws == null)
+                 and (.saml == null)
+                 and ((.oidc.issuerUri // "") == $issuer)
+                 and ((.oidc.jwksJson // "") == "")
+                 and (((.attributeMapping // {}) | keys | sort) == ["attribute.e2e_runner", "google.subject"])
                  and .attributeMapping["google.subject"] == "assertion.sub"
                  and .attributeMapping["attribute.e2e_runner"] == "'\''allowed'\''"
-                 and .attributeCondition == $cond' >/dev/null 2>&1; then
+                 and ((.attributeCondition // "") == $cond)' >/dev/null 2>&1; then
               PROV_OK=true
             else
+              if echo "$PROV_JSON" | jq -e '.aws != null or .saml != null' >/dev/null 2>&1; then
+                echo "::error::e2e-runner-provider has non-OIDC (AWS/SAML) config — refusing to bind e2e trust."
+                exit 1
+              fi
+              EMPTY_JWK=$(mktemp)
+              rc=0
               gcloud iam workload-identity-pools providers update-oidc e2e-runner-provider \
                 --project "$STAGING_PROJECT" --location=global \
                 --workload-identity-pool=firebase-deploy-pool \
+                --no-disabled \
                 --issuer-uri="$EXPECTED_ISSUER" \
+                --jwk-json-path="$EMPTY_JWK" \
                 --attribute-mapping="$EXPECTED_MAPPING" \
-                --attribute-condition="$EXPECTED_CONDITION"
+                --attribute-condition="$EXPECTED_CONDITION" || rc=$?
+              rm -f "$EMPTY_JWK"
+              [ "$rc" -eq 0 ] || exit "$rc"
             fi
           else
             gcloud iam workload-identity-pools providers create-oidc e2e-runner-provider \
@@ -310,10 +348,14 @@ jobs:
               --arg cond "$EXPECTED_CONDITION" \
               '.state == "ACTIVE"
                and ((.disabled // false) == false)
-               and .oidc.issuerUri == $issuer
+               and (.aws == null)
+               and (.saml == null)
+               and ((.oidc.issuerUri // "") == $issuer)
+               and ((.oidc.jwksJson // "") == "")
+               and (((.attributeMapping // {}) | keys | sort) == ["attribute.e2e_runner", "google.subject"])
                and .attributeMapping["google.subject"] == "assertion.sub"
                and .attributeMapping["attribute.e2e_runner"] == "'\''allowed'\''"
-               and .attributeCondition == $cond' >/dev/null || {
+               and ((.attributeCondition // "") == $cond)' >/dev/null || {
               echo "::error::e2e-runner-provider failed post-write verification."
               exit 1
             }
@@ -352,21 +394,29 @@ jobs:
             | if $id == "e2e-runner-provider" then
                 if (.state == "ACTIVE"
                     and ((.disabled // false) == false)
-                    and (.oidc.issuerUri // "") == $issuer
+                    and (.aws == null)
+                    and (.saml == null)
+                    and ((.oidc.issuerUri // "") == $issuer)
+                    and ((.oidc.jwksJson // "") == "")
                     and (((.attributeMapping // {}) | keys | sort) == ["attribute.e2e_runner", "google.subject"])
                     and .attributeMapping["google.subject"] == "assertion.sub"
                     and .attributeMapping["attribute.e2e_runner"] == "'\''allowed'\''"
-                    and (.attributeCondition // "") == $cond)
+                    and ((.attributeCondition // "") == $cond))
                 then empty
                 else "e2e-runner-provider drifted from verified config: " + (.name // "?")
                 end
               elif $id == $deploy_prov then
-                if (((.attributeMapping // {}) | has("attribute.e2e_runner") | not)
-                    and (((.attributeMapping // {}) | to_entries | all((.value | tostring) | contains("e2e_runner") | not)))
-                    and (.oidc.issuerUri // "") == $issuer
+                if (.state == "ACTIVE"
+                    and ((.disabled // false) == false)
+                    and (.aws == null)
+                    and (.saml == null)
+                    and ((.oidc.issuerUri // "") == $issuer)
+                    and ((.oidc.jwksJson // "") == "")
+                    and (((.attributeMapping // {}) | has("attribute.e2e_runner") | not))
+                    and (((.attributeMapping // {}) | to_entries | all(((.key | tostring) | contains("e2e_runner") | not) and ((.value | tostring) | contains("e2e_runner") | not))))
                     and ((.attributeCondition // "") | contains($repo)))
                 then empty
-                else "staging deploy provider " + $id + " maps e2e_runner or lacks repo-scoped GitHub OIDC condition"
+                else "staging deploy provider " + $id + " failed OIDC/JWKS/mapping verification"
                 end
               else
                 "unexpected provider in staging pool " + (.name // "?") + " (state=" + (.state // "?") + ")"
@@ -396,24 +446,83 @@ jobs:
             --role="roles/iam.serviceAccountUser" \
             --project "$PROJECT" 2>/dev/null || true
 
-          # Firebase + web-app pre-provisioning (round 19 review): the
+          # Firebase + web-app pre-provisioning (audit rounds 19-22): the
           # runtime identity holds only read-only firebase.viewer — this
           # step (trusted bootstrap) ensures the test project is a Firebase
-          # project with both web apps so stepFirebase never needs writes.
+          # project with both web apps, failing closed on any provisioning
+          # error and verifying both apps exist before proceeding.
           BOOTSTRAP_TOKEN=$(gcloud auth print-access-token)
           echo "::add-mask::$BOOTSTRAP_TOKEN"
-          curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
-            "https://firebase.googleapis.com/v1beta1/projects/$PROJECT" >/dev/null 2>&1 || \
-            curl -sf -X POST -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
-              "https://firebase.googleapis.com/v1beta1/projects/$PROJECT:addFirebase" >/dev/null || true
-          WEB_APPS=$(curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
-            "https://firebase.googleapis.com/v1beta1/projects/$PROJECT/webApps" 2>/dev/null || echo '{}')
-          for app_name in staging production; do
-            if ! echo "$WEB_APPS" | jq -e --arg n "$app_name" '(.apps // []) | any(.displayName == $n)' >/dev/null 2>&1; then
-              curl -sf -X POST -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H "Content-Type: application/json" \
-                -d "{\"displayName\":\"${app_name}\"}" \
-                "https://firebase.googleapis.com/v1beta1/projects/$PROJECT/webApps" >/dev/null || true
+          if ! curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+              "https://firebase.googleapis.com/v1beta1/projects/${PROJECT}" >/dev/null 2>&1; then
+            ADD_OP=$(curl -sf -X POST -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+              "https://firebase.googleapis.com/v1beta1/projects/${PROJECT}:addFirebase")
+            ADD_OP_NAME=$(echo "$ADD_OP" | jq -r '.name // empty')
+            if [ -n "$ADD_OP_NAME" ] && [ "$(echo "$ADD_OP" | jq -r '.done // false')" != "true" ]; then
+              OP_DONE=false
+              for _ in $(seq 1 20); do
+                sleep 3
+                OP_STATE=$(curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+                  "https://firebase.googleapis.com/v1beta1/${ADD_OP_NAME}")
+                if echo "$OP_STATE" | jq -e '.error != null' >/dev/null 2>&1; then
+                  echo "::error::addFirebase operation failed: $(echo "$OP_STATE" | jq -c '.error')"
+                  exit 1
+                fi
+                if echo "$OP_STATE" | jq -e '.done == true' >/dev/null 2>&1; then
+                  OP_DONE=true
+                  break
+                fi
+              done
+              if [ "$OP_DONE" != "true" ]; then
+                echo "::error::Timed out waiting for addFirebase operation ${ADD_OP_NAME}."
+                exit 1
+              fi
             fi
+            curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+              "https://firebase.googleapis.com/v1beta1/projects/${PROJECT}" >/dev/null || {
+              echo "::error::Firebase project ${PROJECT} not present after addFirebase."
+              exit 1
+            }
+          fi
+          WEB_APPS=$(curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+            "https://firebase.googleapis.com/v1beta1/projects/${PROJECT}/webApps")
+          for app_name in staging production; do
+            if ! echo "$WEB_APPS" | jq -e --arg n "$app_name" \
+                '(.apps // []) | any(.displayName == $n and ((.appId // "") != ""))' >/dev/null 2>&1; then
+              APP_OP=$(curl -sf -X POST -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -H "Content-Type: application/json" \
+                -d "{\"displayName\":\"${app_name}\"}" \
+                "https://firebase.googleapis.com/v1beta1/projects/${PROJECT}/webApps")
+              APP_OP_NAME=$(echo "$APP_OP" | jq -r '.name // empty')
+              if [ -n "$APP_OP_NAME" ] && [ "$(echo "$APP_OP" | jq -r '.done // false')" != "true" ]; then
+                OP_DONE=false
+                for _ in $(seq 1 20); do
+                  sleep 3
+                  OP_STATE=$(curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+                    "https://firebase.googleapis.com/v1beta1/${APP_OP_NAME}")
+                  if echo "$OP_STATE" | jq -e '.error != null' >/dev/null 2>&1; then
+                    echo "::error::Firebase web app '${app_name}' creation failed: $(echo "$OP_STATE" | jq -c '.error')"
+                    exit 1
+                  fi
+                  if echo "$OP_STATE" | jq -e '.done == true' >/dev/null 2>&1; then
+                    OP_DONE=true
+                    break
+                  fi
+                done
+                if [ "$OP_DONE" != "true" ]; then
+                  echo "::error::Timed out waiting for Firebase web app '${app_name}' operation ${APP_OP_NAME}."
+                  exit 1
+                fi
+              fi
+            fi
+          done
+          WEB_APPS_VERIFIED=$(curl -sf -H "Authorization: Bearer $BOOTSTRAP_TOKEN" \
+            "https://firebase.googleapis.com/v1beta1/projects/${PROJECT}/webApps")
+          for app_name in staging production; do
+            echo "$WEB_APPS_VERIFIED" | jq -e --arg n "$app_name" \
+              '(.apps // []) | any(.displayName == $n and ((.appId // "") != ""))' >/dev/null || {
+              echo "::error::Required Firebase web app '${app_name}' missing on ${PROJECT} after bootstrap provisioning."
+              exit 1
+            }
           done
           unset BOOTSTRAP_TOKEN
           # Legacy revocation (audit rounds 9-13): strip EVERY project-level
