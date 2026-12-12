@@ -15,10 +15,9 @@ const getToken = async () => {
   // the VM/Cloud Function runtime — Google's own clients query it over
   // plain HTTP; TLS would be rejected. Inline suppression (a nosemgrep
   // comment on a separate line is not honored by the engine):
-  const resp = await fetch( // nosemgrep: unencrypted-request
-    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
-    { headers: { 'Metadata-Flavor': 'Google' } }
-  );
+  const resp = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', { // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request, react-insecure-request
+    headers: { 'Metadata-Flavor': 'Google' },
+  });
   if (!resp.ok) throw new Error(`metadata token fetch failed: HTTP ${resp.status}`);
   const data = await resp.json();
   return data.access_token;
