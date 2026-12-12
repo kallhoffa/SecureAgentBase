@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setupOidc, assertValidRepoName } from '../../cli/src/lib/github';
+import { createWorkloadIdentityProvider } from '../framework/infra-setup/api';
 import { fetchVmLogs, createServiceAccount, grantRole } from '../../cli/src/lib/gcp';
 import type { AuthClient } from '../../cli/src/lib/auth';
 
@@ -14,6 +15,24 @@ const jsonResponse = (status: number, body: unknown) =>
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+
+const EXPECTED_OIDC_COND = (repo: string) =>
+  `assertion.repository == '${repo}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`;
+
+const validProvider = (repo: string, overrides: Record<string, unknown> = {}) => ({
+  name: 'projects/123456/locations/global/workloadIdentityPools/firebase-deploy-pool/providers/github-provider',
+  state: 'ACTIVE',
+  disabled: false,
+  attributeMapping: {
+    'google.subject': 'assertion.sub',
+    'attribute.actor': 'assertion.actor',
+    'attribute.repository': 'assertion.repository',
+    'attribute.ref': 'assertion.ref',
+  },
+  attributeCondition: EXPECTED_OIDC_COND(repo),
+  oidc: { issuerUri: 'https://token.actions.githubusercontent.com' },
+  ...overrides,
+});
 
 describe('CLI setupOidc (CEL injection + least-privilege roles)', () => {
   const originalFetch = globalThis.fetch;
@@ -51,10 +70,20 @@ describe('CLI setupOidc (CEL injection + least-privilege roles)', () => {
     // Pool create (ok), provider create (ok), 2x SA create (ok),
     // then per-SA: getIamPolicy + setIamPolicy + the four grantRole calls
     // (grantRole = getIamPolicy + setIamPolicy per role via gcp.ts grantRole).
+    let providerCreated = false;
     const fetchMock = vi.fn().mockImplementation(async (url: any, init?: any) => {
       const u = String(url);
       if (u.includes(':setIamPolicy')) return jsonResponse(200, {});
       if (u.includes(':getIamPolicy')) return jsonResponse(200, { etag: 'e', bindings: [] });
+      if (u.includes('/providers?workloadIdentityPoolProviderId=')) {
+        providerCreated = true;
+        return jsonResponse(200, validProvider('kallhoffa/SecureAgentBase'));
+      }
+      if (u.includes('/providers/github-provider')) {
+        return providerCreated
+          ? jsonResponse(200, validProvider('kallhoffa/SecureAgentBase'))
+          : jsonResponse(404, { error: { code: 404, status: 'NOT_FOUND' } });
+      }
       return jsonResponse(200, { email: `${u.split('/').pop()}@fresh-proj-123.iam.gserviceaccount.com` });
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -75,10 +104,20 @@ describe('CLI setupOidc (CEL injection + least-privilege roles)', () => {
   });
 
   it('writes IAM policy version 3 so conditional bindings survive', async () => {
+    let providerCreated = false;
     const fetchMock = vi.fn().mockImplementation(async (url: any, init?: any) => {
       const u = String(url);
       if (u.includes(':setIamPolicy')) return jsonResponse(200, {});
       if (u.includes(':getIamPolicy')) return jsonResponse(200, { etag: 'e', bindings: [] });
+      if (u.includes('/providers?workloadIdentityPoolProviderId=')) {
+        providerCreated = true;
+        return jsonResponse(200, validProvider('kallhoffa/SecureAgentBase'));
+      }
+      if (u.includes('/providers/github-provider')) {
+        return providerCreated
+          ? jsonResponse(200, validProvider('kallhoffa/SecureAgentBase'))
+          : jsonResponse(404, { error: { code: 404, status: 'NOT_FOUND' } });
+      }
       return jsonResponse(200, { email: 'firebase-deploy-staging@fresh-proj-123.iam.gserviceaccount.com' });
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -99,10 +138,20 @@ describe('CLI setupOidc (CEL injection + least-privilege roles)', () => {
   });
 
   it('setupOidc returns a provider resource name (not the bare pool) for GCP_WIF_PROVIDER', async () => {
+    let providerCreated = false;
     const fetchMock = vi.fn().mockImplementation(async (url: any, init?: any) => {
       const u = String(url);
       if (u.includes(':setIamPolicy')) return jsonResponse(200, {});
       if (u.includes(':getIamPolicy')) return jsonResponse(200, { etag: 'e', bindings: [] });
+      if (u.includes('/providers?workloadIdentityPoolProviderId=')) {
+        providerCreated = true;
+        return jsonResponse(200, validProvider('kallhoffa/SecureAgentBase'));
+      }
+      if (u.includes('/providers/github-provider')) {
+        return providerCreated
+          ? jsonResponse(200, validProvider('kallhoffa/SecureAgentBase'))
+          : jsonResponse(404, { error: { code: 404, status: 'NOT_FOUND' } });
+      }
       return jsonResponse(200, { email: 'firebase-deploy-staging@fresh-proj-123.iam.gserviceaccount.com' });
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -264,5 +313,96 @@ describe('grantRole conditional-binding semantics (audit round 20)', () => {
       grantRole(mockAuth, 'projects/fresh-proj-123', 'serviceAccount:sa@p.iam.gserviceaccount.com', 'roles/firebase.admin')
     ).rejects.toThrow(/only CONDITIONAL/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WIF provider full config validation & repair (audit round 21)', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('createWorkloadIdentityProvider short-circuits with zero writes when live config matches', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, validProvider('kallhoffa/SecureAgentBase'))
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const name = await createWorkloadIdentityProvider(
+      'tok', 'fresh-proj-123', 'firebase-deploy-pool', 'github-provider', 'kallhoffa/SecureAgentBase', vi.fn()
+    );
+    expect(name).toContain('/providers/github-provider');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('createWorkloadIdentityProvider repairs spoofed issuer + post-verifies even when condition matches', async () => {
+    const fetchMock = vi.fn()
+      // 1. Initial GET: condition matches, but attacker-controlled issuer!
+      .mockResolvedValueOnce(
+        jsonResponse(200, validProvider('kallhoffa/SecureAgentBase', {
+          oidc: { issuerUri: 'https://evil.example/oidc' },
+        }))
+      )
+      // 2. Full PATCH repair
+      .mockResolvedValueOnce(jsonResponse(200, {}))
+      // 3. Post-verify GET returns repaired provider
+      .mockResolvedValueOnce(jsonResponse(200, validProvider('kallhoffa/SecureAgentBase')));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await createWorkloadIdentityProvider(
+      'tok', 'fresh-proj-123', 'firebase-deploy-pool', 'github-provider', 'kallhoffa/SecureAgentBase', vi.fn()
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(String(fetchMock.mock.calls[1][0])).toContain('updateMask=disabled,attributeMapping,attributeCondition,oidc');
+    expect(String(fetchMock.mock.calls[1][1]?.method)).toBe('PATCH');
+  });
+
+  it('createWorkloadIdentityProvider fails closed when drifted provider cannot be repaired (403)', async () => {
+    const fetchMock = vi.fn()
+      // 1. Initial GET: extra/poisoned attribute mapping
+      .mockResolvedValueOnce(
+        jsonResponse(200, validProvider('kallhoffa/SecureAgentBase', {
+          attributeMapping: {
+            'google.subject': 'assertion.sub',
+            'attribute.actor': 'assertion.actor',
+            'attribute.repository': 'assertion.repository',
+            'attribute.ref': 'assertion.ref',
+            'attribute.e2e_runner': "'allowed'",
+          },
+        }))
+      )
+      // 2. PATCH denied
+      .mockResolvedValueOnce(jsonResponse(403, { error: { code: 403, message: 'PERMISSION_DENIED' } }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      createWorkloadIdentityProvider(
+        'tok', 'fresh-proj-123', 'firebase-deploy-pool', 'github-provider', 'kallhoffa/SecureAgentBase', vi.fn()
+      )
+    ).rejects.toThrow(/403|PERMISSION_DENIED/);
+  });
+
+  it('CLI setupOidc fails closed when existing provider has custom jwksJson and PATCH is denied', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: any, init?: any) => {
+      const u = String(url);
+      if (u.includes('/providers/github-provider') && (!init?.method || init.method === 'GET')) {
+        return jsonResponse(200, validProvider('kallhoffa/SecureAgentBase', {
+          oidc: { issuerUri: 'https://token.actions.githubusercontent.com', jwksJson: '{"keys":[]}' },
+        }));
+      }
+      if (u.includes('/providers/github-provider') && init?.method === 'PATCH') {
+        return jsonResponse(403, { error: { code: 403, message: 'PERMISSION_DENIED' } });
+      }
+      if (u.includes('/workloadIdentityPools/firebase-deploy-pool')) {
+        return jsonResponse(200, { name: 'projects/123456/locations/global/workloadIdentityPools/firebase-deploy-pool' });
+      }
+      return jsonResponse(200, {});
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      setupOidc(mockAuth, 'fresh-proj-123', 'kallhoffa/SecureAgentBase')
+    ).rejects.toThrow(/403|PERMISSION_DENIED/);
   });
 });

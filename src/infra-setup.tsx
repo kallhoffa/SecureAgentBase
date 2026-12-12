@@ -1617,13 +1617,36 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     return email;
   };
 
-  const addMemberToBinding = (bindings, role, member) => {
-    let binding = bindings.find(b => b.role === role && !b.condition);
-    if (!binding) {
-      bindings.push({ role, members: [member] });
-    } else if (!binding.members.includes(member)) {
-      binding.members.push(member);
+  // Conditional-binding semantics (audit round 21): reject conditional
+  // membership for `member` and reject conditional-only role bindings before
+  // touching the policy. Only reuse or create an unconditional binding when no
+  // conflicting conditional grant exists. Returns true when bindings changed,
+  // false when the member already holds an unconditional grant (no write).
+  const addMemberToBinding = (bindings, role, member): boolean => {
+    const roleBindings = bindings.filter(b => b.role === role);
+    const unconditional = roleBindings.find(b => !b.condition);
+    if (unconditional && (unconditional.members || []).includes(member)) {
+      return false;
     }
+    if (roleBindings.some(b => b.condition && (b.members || []).includes(member))) {
+      throw new Error(
+        `Refusing to assume or upgrade ${role} for ${member}: member is only bound via a CONDITIONAL ` +
+        'binding whose CEL condition cannot be verified here.'
+      );
+    }
+    if (!unconditional && roleBindings.some(b => b.condition)) {
+      throw new Error(
+        `Refusing to grant ${role} to ${member}: only CONDITIONAL bindings exist for it — ` +
+        'granting unconditionally would bypass their conditions.'
+      );
+    }
+    if (!unconditional) {
+      bindings.push({ role, members: [member] });
+    } else {
+      unconditional.members = unconditional.members || [];
+      unconditional.members.push(member);
+    }
+    return true;
   };
 
   const grantUserBillingAccountRole = async (accountName, token, targetEmail) => {
@@ -1648,7 +1671,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       }
       const policy = await policyResp.json();
       const bindings = policy.bindings || [];
-      addMemberToBinding(bindings, 'roles/billing.user', `user:${targetEmail}`);
+      let mutated = false;
+      try {
+        mutated = addMemberToBinding(bindings, 'roles/billing.user', `user:${targetEmail}`);
+      } catch (condErr) {
+        console.error('grantUserBillingAccountRole: refusing to bypass conditional IAM binding:', condErr);
+        return false;
+      }
+      if (!mutated) {
+        console.log('grantUserBillingAccountRole: user already holds unconditional billing.user');
+        return false;
+      }
       const setResp = await fetch(`https://cloudbilling.googleapis.com/v1/billingAccounts/${accountId}:setIamPolicy`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -1692,7 +1725,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         const policy = await policyResp.json();
         const bindings = policy.bindings || [];
         console.log('grantUserBillingRole: current bindings:', bindings.map(b => b.role));
-        addMemberToBinding(bindings, 'roles/billing.projectManager', `user:${targetEmail}`);
+        let mutated = false;
+        try {
+          mutated = addMemberToBinding(bindings, 'roles/billing.projectManager', `user:${targetEmail}`);
+        } catch (condErr) {
+          console.error('grantUserBillingRole: refusing to bypass conditional IAM binding:', condErr);
+          return false;
+        }
+        if (!mutated) {
+          console.log('grantUserBillingRole: user already holds unconditional billing.projectManager');
+          return false;
+        }
         console.log('grantUserBillingRole: setting IAM policy (attempt', attempt + 1, ')');
         const setResp = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:setIamPolicy`, {
           method: 'POST',
