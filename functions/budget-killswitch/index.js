@@ -1,4 +1,4 @@
-import http from 'node:http';
+import http from 'node:http'; // nosemgrep: no-node-http-import
 import { CloudEventsFunction } from '@google-cloud/functions-framework';
 
 const BILLING_THRESHOLD_DOLLARS = parseFloat(process.env.BILLING_THRESHOLD) || 1.0;
@@ -17,7 +17,7 @@ const getToken = () =>
     // Using node:http directly enforces an explicit 10s socket timeout, a 64KB
     // response size cap, and strict status/JSON validation. All plaintext
     // node:http calls are blocked repo-wide by .semgrep/appsec-ratchet.yml
-    // (node-http-non-metadata / node-http-named-import); this single link-local
+    // (no-node-http-import / node-http-non-metadata / node-http-binding-alias, docs/security-invariants.md §15); this single link-local
     // metadata call carries an explicit, auditable inline exemption.
     const req = http.get( // nosemgrep: node-http-non-metadata
       {

@@ -72,3 +72,13 @@ Keep it current: when the auditor or CI catches a new anti-pattern, add the inva
     the same PR adds the `.semgrep/` rule so GitHub Actions enforces it forever after.
 14. **Claims match evidence** (`docs/branding.md`): marketing and PR descriptions never
     promise security properties the code does not machine-enforce.
+
+## Network & transport
+
+15. **Plaintext `node:http` is forbidden outside the link-local GCP metadata endpoint.**
+    External requests must use HTTPS (`fetch` / `node:https`). The GCP metadata server
+    (`metadata.google.internal` / `169.254.169.254`) is link-local and HTTP-only by
+    design; its sole call in `functions/budget-killswitch/index.js` carries explicit
+    inline exemptions (`no-node-http-import` and `node-http-non-metadata`), while
+    `.semgrep/appsec-ratchet.yml` blocks all other `http`/`node:http` imports,
+    requests, and binding aliases repo-wide.
