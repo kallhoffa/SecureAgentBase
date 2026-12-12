@@ -224,33 +224,41 @@ export async function setupOidc(
       });
 
       const bindings = policy.bindings || [];
-      // Conditional-binding semantics (audit rounds 12-14): membership in
-      // ANY binding (conditional or not) short-circuits — never re-grant,
-      // never upgrade a condition-restricted WIF binding. Conditional-only
-      // without membership fails closed instead of adding unconditional.
-      const alreadyBound = bindings.some(
-        (b: any) => b.role === 'roles/iam.workloadIdentityUser' && (b.members || []).includes(poolMember)
-      );
-      if (alreadyBound) continue;
-      const conditionalOnly = bindings.some((b: any) => b.role === 'roles/iam.workloadIdentityUser' && b.condition);
-      if (conditionalOnly) {
+      // Conditional-binding semantics (audit round 20): only an unconditional
+      // binding guarantees the poolMember works for this repo's ref-restricted
+      // provider; conditional-only membership fails closed instead of skipping
+      // or silently upgrading, and mixed policies update only the unconditional
+      // binding.
+      const roleBindings = bindings.filter((b: any) => b.role === 'roles/iam.workloadIdentityUser');
+      const unconditionalBinding = roleBindings.find((b: any) => !b.condition);
+      if (unconditionalBinding && (unconditionalBinding.members || []).includes(poolMember)) {
+        continue;
+      }
+      if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(poolMember))) {
         throw new Error(
-          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
-          'for it — granting unconditionally would bypass their repository restrictions.'
+          'Refusing to assume or upgrade roles/iam.workloadIdentityUser: the WIF member is only bound via a CONDITIONAL ' +
+          'binding whose CEL condition cannot be verified for this repository/ref.'
         );
       }
-      const existing = bindings.find((b: any) => b.role === 'roles/iam.workloadIdentityUser');
-      if (!existing) {
+      if (!unconditionalBinding && roleBindings.some((b: any) => b.condition)) {
+        throw new Error(
+          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
+          'for it — granting unconditionally would bypass their restrictions.'
+        );
+      }
+      if (!unconditionalBinding) {
         bindings.push({ role: 'roles/iam.workloadIdentityUser', members: [poolMember] });
-      } else if (!existing.members.includes(poolMember)) {
-        existing.members.push(poolMember);
+      } else {
+        unconditionalBinding.members = unconditionalBinding.members || [];
+        unconditionalBinding.members.push(poolMember);
       }
 
       await gcpFetch(auth, `https://iam.googleapis.com/v1/${saUrl}:setIamPolicy`, {
         method: 'POST',
         body: { policy: { bindings, etag: policy.etag, version: 3 } },
       });
-    } catch {
+    } catch (e: any) {
+      if (/Refusing to/.test(e?.message || '')) throw e;
       // May already be set or may lack permission — that's fine
     }
   }

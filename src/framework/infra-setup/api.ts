@@ -348,59 +348,46 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
 
       const bindings = policy.bindings || [];
       const MEMBER = `serviceAccount:${saEmail}`;
-      const hasRole = (role: string) => bindings.some(
-        (b: any) => b.role === role && (b.members || []).includes(MEMBER)
-      );
-      // Conditional-only presence without membership must fail closed —
-      // never add an unconditional binding beside a restricted one.
-      for (const neededRole of ['roles/firebase.admin', 'roles/datastore.owner',
-        'roles/serviceusage.serviceUsageConsumer', 'roles/serviceusage.serviceUsageAdmin']) {
-        if (!hasRole(neededRole) && bindings.some((b: any) => b.role === neededRole && b.condition)) {
+      const NEEDED_ROLES = [
+        'roles/firebase.admin',
+        'roles/datastore.owner',
+        'roles/serviceusage.serviceUsageConsumer',
+        'roles/serviceusage.serviceUsageAdmin',
+      ];
+      // Conditional-binding semantics (audit round 20): only an unconditional
+      // binding satisfies the role (short-circuiting writes under Option C).
+      // Conditional-only membership or conditional-only role policies fail
+      // closed; mixed policies append only to the existing unconditional binding.
+      let needsWrite = false;
+      for (const neededRole of NEEDED_ROLES) {
+        const roleBindings = bindings.filter((b: any) => b.role === neededRole);
+        const unconditional = roleBindings.find((b: any) => !b.condition);
+        if (unconditional && (unconditional.members || []).includes(MEMBER)) {
+          continue;
+        }
+        if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(MEMBER))) {
+          throw new Error(
+            `Refusing to assume or upgrade ${neededRole} for ${MEMBER}: member is only bound via a CONDITIONAL ` +
+            'binding whose CEL condition cannot be verified here.'
+          );
+        }
+        if (!unconditional && roleBindings.some((b: any) => b.condition)) {
           throw new Error(
             `Refusing to grant ${neededRole}: only CONDITIONAL bindings exist for it — ` +
             'granting unconditionally would bypass their conditions.'
           );
         }
+        if (!unconditional) {
+          bindings.push({ role: neededRole, members: [MEMBER] });
+        } else {
+          unconditional.members = unconditional.members || [];
+          unconditional.members.push(MEMBER);
+        }
+        needsWrite = true;
       }
-      // Short-circuit (Option C review): pre-provisioned roles must never
-      // trigger a setIamPolicy — the runtime identity may be read-only.
-      if (hasRole('roles/firebase.admin') && hasRole('roles/datastore.owner')
-        && hasRole('roles/serviceusage.serviceUsageConsumer') && hasRole('roles/serviceusage.serviceUsageAdmin')) {
+      if (!needsWrite) {
         log(`Firebase deploy roles already bound for ${saEmail} — no write needed.`);
         return;
-      }
-      const existingFirebaseAdmin = bindings.find(b => b.role === 'roles/firebase.admin' && !b.condition);
-      const existingDatastoreOwner = bindings.find(b => b.role === 'roles/datastore.owner' && !b.condition);
-      const existingServiceUsageConsumer = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageConsumer' && !b.condition);
-      const existingServiceUsageAdmin = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageAdmin' && !b.condition);
-
-      if (!existingFirebaseAdmin || !existingFirebaseAdmin.members.includes(MEMBER)) {
-        if (!existingFirebaseAdmin) {
-          bindings.push({ role: 'roles/firebase.admin', members: [MEMBER] });
-        } else {
-          existingFirebaseAdmin.members.push(MEMBER);
-        }
-      }
-      if (!existingDatastoreOwner || !existingDatastoreOwner.members.includes(`serviceAccount:${saEmail}`)) {
-        if (!existingDatastoreOwner) {
-          bindings.push({ role: 'roles/datastore.owner', members: [MEMBER] });
-        } else {
-          existingDatastoreOwner.members.push(MEMBER);
-        }
-      }
-      if (!existingServiceUsageConsumer || !existingServiceUsageConsumer.members.includes(`serviceAccount:${saEmail}`)) {
-        if (!existingServiceUsageConsumer) {
-          bindings.push({ role: 'roles/serviceusage.serviceUsageConsumer', members: [MEMBER] });
-        } else {
-          existingServiceUsageConsumer.members.push(MEMBER);
-        }
-      }
-      if (!existingServiceUsageAdmin || !existingServiceUsageAdmin.members.includes(`serviceAccount:${saEmail}`)) {
-        if (!existingServiceUsageAdmin) {
-          bindings.push({ role: 'roles/serviceusage.serviceUsageAdmin', members: [MEMBER] });
-        } else {
-          existingServiceUsageAdmin.members.push(MEMBER);
-        }
       }
 
       await gcpApiFetch(
@@ -413,6 +400,7 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
       );
       return;
     } catch (e) {
+      if (/Refusing to/.test(e?.message || '')) throw e;
       if (e.message?.includes('does not exist') && attempt < 5) {
         log(`SA not ready yet (attempt ${attempt + 1}), waiting...`);
         await new Promise(r => setTimeout(r, 5000));
@@ -601,31 +589,33 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
         { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
       );
       const bindings = policy.bindings || [];
-      // Conditional-binding semantics (audit rounds 12-14): membership in
-      // ANY binding short-circuits (never re-grant); conditional-only
-      // without membership fails closed (never upgrade a restricted WIF
-      // binding to unconditional).
-      const alreadyBound = bindings.some(
-        (b: any) => b.role === 'roles/iam.workloadIdentityUser' && (b.members || []).includes(member)
-      );
-      if (alreadyBound) {
+      // Conditional-binding semantics (audit round 20): only an unconditional
+      // binding guarantees the WIF member applies to this repository/ref;
+      // conditional-only membership or conditional-only policies fail closed,
+      // and mixed policies append only to the unconditional binding.
+      const roleBindings = bindings.filter((b: any) => b.role === 'roles/iam.workloadIdentityUser');
+      const unconditionalBinding = roleBindings.find((b: any) => !b.condition);
+      if (unconditionalBinding && (unconditionalBinding.members || []).includes(member)) {
         log(`Pool access already bound for ${repoFullName} — no write needed.`);
         return;
       }
-      const conditionalOnly = bindings.some((b: any) => b.role === 'roles/iam.workloadIdentityUser' && b.condition);
-      if (conditionalOnly) {
+      if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(member))) {
         throw new Error(
-          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
-          'for it — granting unconditionally would bypass their repository restrictions.'
+          'Refusing to assume or upgrade roles/iam.workloadIdentityUser: the WIF member is only bound via a CONDITIONAL ' +
+          'binding whose CEL condition cannot be verified for this repository/ref.'
         );
       }
-      const existing = bindings.find(b => b.role === 'roles/iam.workloadIdentityUser');
-      if (!existing || !existing.members.includes(member)) {
-        if (!existing) {
-          bindings.push({ role: 'roles/iam.workloadIdentityUser', members: [member] });
-        } else {
-          existing.members.push(member);
-        }
+      if (!unconditionalBinding && roleBindings.some((b: any) => b.condition)) {
+        throw new Error(
+          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
+          'for it — granting unconditionally would bypass their restrictions.'
+        );
+      }
+      if (!unconditionalBinding) {
+        bindings.push({ role: 'roles/iam.workloadIdentityUser', members: [member] });
+      } else {
+        unconditionalBinding.members = unconditionalBinding.members || [];
+        unconditionalBinding.members.push(member);
       }
       await gcpApiFetch(
         `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}:setIamPolicy`,
@@ -649,6 +639,7 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
       // including the firebase.admin / datastore.owner roles granted earlier
       // in the wizard. Any non-pool error now fails cleanly; pool propagation
       // errors keep retrying above.
+      if (/Refusing to/.test(e?.message || '')) throw e;
       if (isPoolError) {
         throw new Error('Workload Identity Pool did not propagate after retries. Please wait a minute and try again.', { cause: e });
       }

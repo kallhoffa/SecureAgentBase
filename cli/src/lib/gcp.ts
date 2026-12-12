@@ -195,29 +195,37 @@ export async function grantRole(
   const policy = await gcpFetch(auth, url, { method: 'POST', body: { options: { requestedPolicyVersion: 3 } } });
 
   const bindings = policy.bindings || [];
-  // Conditional-binding semantics (audit round 14): if the member already
-  // holds the role in ANY binding — conditional or not — never re-grant
-  // (re-granting could upgrade a condition-restricted grant to an
-  // unconditional one, widening e.g. a branch-restricted WIF binding to
-  // every ref). If the role exists ONLY as conditional bindings and the
-  // member is absent, FAIL CLOSED rather than adding an unconditional
-  // binding alongside the restricted one.
-  if (bindings.some((b: any) => b.role === role && (b.members || []).includes(member))) {
-    return; // Already has the role (somewhere) — no write, no upgrade.
+  // Conditional-binding semantics (audit round 20): only an UNCONDITIONAL
+  // binding guarantees the member holds the role for the intended operation
+  // (and short-circuits with zero writes under Option C). If the member is
+  // bound only conditionally, we cannot verify its CEL condition here — fail
+  // closed instead of falsely succeeding or silently upgrading it. If the
+  // role has ONLY conditional bindings (no unconditional binding at all),
+  // fail closed; in a mixed policy, append only to the unconditional binding.
+  const roleBindings = bindings.filter((b: any) => b.role === role);
+  const unconditionalBinding = roleBindings.find((b: any) => !b.condition);
+  if (unconditionalBinding && (unconditionalBinding.members || []).includes(member)) {
+    return; // Already bound unconditionally — no write needed.
   }
-  const conditionalOnly = bindings.some((b: any) => b.role === role && b.condition);
-  if (conditionalOnly) {
+  if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(member))) {
     throw new Error(
-      `Refusing to grant ${role} to ${member}: the project has only CONDITIONAL ` +
+      `Refusing to assume or upgrade ${role} for ${member}: member is only bound via a CONDITIONAL ` +
+      'binding whose CEL condition cannot be verified for this operation. ' +
+      'Adjust the IAM policy manually if an unconditional grant is intended.'
+    );
+  }
+  if (!unconditionalBinding && roleBindings.some((b: any) => b.condition)) {
+    throw new Error(
+      `Refusing to grant ${role} to ${member}: the resource has only CONDITIONAL ` +
       'bindings for that role — granting unconditionally would bypass their conditions. ' +
       'Adjust the IAM policy manually if this grant is intended.'
     );
   }
-  const existing = bindings.find((b: any) => b.role === role);
-  if (!existing) {
+  if (!unconditionalBinding) {
     bindings.push({ role, members: [member] });
   } else {
-    existing.members.push(member);
+    unconditionalBinding.members = unconditionalBinding.members || [];
+    unconditionalBinding.members.push(member);
   }
 
   const setUrl = `https://cloudresourcemanager.googleapis.com/v1/${resource}:setIamPolicy`;
@@ -269,29 +277,37 @@ export async function grantRoleOnServiceAccount(
   }
 
   const bindings = policy.bindings || [];
-  // Conditional-binding semantics (audit round 14): if the member already
-  // holds the role in ANY binding — conditional or not — never re-grant
-  // (re-granting could upgrade a condition-restricted grant to an
-  // unconditional one, widening e.g. a branch-restricted WIF binding to
-  // every ref). If the role exists ONLY as conditional bindings and the
-  // member is absent, FAIL CLOSED rather than adding an unconditional
-  // binding alongside the restricted one.
-  if (bindings.some((b: any) => b.role === role && (b.members || []).includes(member))) {
-    return; // Already has the role (somewhere) — no write, no upgrade.
+  // Conditional-binding semantics (audit round 20): only an UNCONDITIONAL
+  // binding guarantees the member holds the role for the intended operation
+  // (and short-circuits with zero writes under Option C). If the member is
+  // bound only conditionally, we cannot verify its CEL condition here — fail
+  // closed instead of falsely succeeding or silently upgrading it. If the
+  // role has ONLY conditional bindings (no unconditional binding at all),
+  // fail closed; in a mixed policy, append only to the unconditional binding.
+  const roleBindings = bindings.filter((b: any) => b.role === role);
+  const unconditionalBinding = roleBindings.find((b: any) => !b.condition);
+  if (unconditionalBinding && (unconditionalBinding.members || []).includes(member)) {
+    return; // Already bound unconditionally — no write needed.
   }
-  const conditionalOnly = bindings.some((b: any) => b.role === role && b.condition);
-  if (conditionalOnly) {
+  if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(member))) {
     throw new Error(
-      `Refusing to grant ${role} to ${member}: the project has only CONDITIONAL ` +
+      `Refusing to assume or upgrade ${role} for ${member}: member is only bound via a CONDITIONAL ` +
+      'binding whose CEL condition cannot be verified for this operation. ' +
+      'Adjust the IAM policy manually if an unconditional grant is intended.'
+    );
+  }
+  if (!unconditionalBinding && roleBindings.some((b: any) => b.condition)) {
+    throw new Error(
+      `Refusing to grant ${role} to ${member}: the resource has only CONDITIONAL ` +
       'bindings for that role — granting unconditionally would bypass their conditions. ' +
       'Adjust the IAM policy manually if this grant is intended.'
     );
   }
-  const existing = bindings.find((b: any) => b.role === role);
-  if (!existing) {
+  if (!unconditionalBinding) {
     bindings.push({ role, members: [member] });
   } else {
-    existing.members.push(member);
+    unconditionalBinding.members = unconditionalBinding.members || [];
+    unconditionalBinding.members.push(member);
   }
 
   await gcpFetch(auth, `${base}:setIamPolicy`, {

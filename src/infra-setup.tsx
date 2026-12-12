@@ -598,18 +598,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       // that owns the OAuth token); fall back to the app-auth email.
       const grantEmail = gcpConsentEmail || user?.email || '';
       if (grantEmail) {
-        // Short-circuit (Option C review): pre-provisioned membership must
-        // never trigger a setIamPolicy the read-only e2e identity cannot
-        // make. Unconditional bindings only.
-        // Conditional-binding semantics (audit round 14): membership in ANY
-        // binding short-circuits; conditional-only without membership fails
-        // closed instead of adding an unconditional grant beside it.
-        const alreadyBound = bindings.some(
-          b => b.role === 'roles/firebase.admin' && (b.members || []).includes(`user:${grantEmail}`)
-        );
-        if (alreadyBound) {
-          // bound (possibly conditionally) — never re-grant
-        } else if (bindings.some(b => b.role === 'roles/firebase.admin' && b.condition)) {
+        // Conditional-binding semantics (audit round 20): only an unconditional
+        // binding satisfies roles/firebase.admin (short-circuiting writes);
+        // conditional-only membership or conditional-only policies fail closed,
+        // and mixed policies append only to the unconditional binding.
+        const roleBindings = bindings.filter(b => b.role === 'roles/firebase.admin');
+        const unconditionalBinding = roleBindings.find(b => !b.condition);
+        if (unconditionalBinding && (unconditionalBinding.members || []).includes(`user:${grantEmail}`)) {
+          // already bound unconditionally — no write needed
+        } else if (roleBindings.some(b => b.condition && (b.members || []).includes(`user:${grantEmail}`))) {
+          throw new Error(
+            'Refusing to assume or upgrade roles/firebase.admin: user is only bound via a CONDITIONAL ' +
+            'binding whose CEL condition cannot be verified here.'
+          );
+        } else if (!unconditionalBinding && roleBindings.some(b => b.condition)) {
           throw new Error(
             'Refusing to grant roles/firebase.admin: only CONDITIONAL bindings exist for it — ' +
             'granting unconditionally would bypass their conditions.'
@@ -1616,7 +1618,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   };
 
   const addMemberToBinding = (bindings, role, member) => {
-    let binding = bindings.find(b => b.role === role);
+    let binding = bindings.find(b => b.role === role && !b.condition);
     if (!binding) {
       bindings.push({ role, members: [member] });
     } else if (!binding.members.includes(member)) {
@@ -1981,30 +1983,36 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         }
         const saPolicy = await (saPol as Response).json();
         const saBindings = saPolicy.bindings || [];
-        // Conditional-binding semantics (audit round 14): membership in ANY
-        // binding short-circuits; conditional-only without membership fails
-        // closed instead of adding an unconditional grant beside it.
-        const alreadyBound = saBindings.some(
-          (b) => b.role === 'roles/iam.serviceAccountUser' && (b.members || []).includes(`user:${operatorEmail}`)
-        );
-        const conditionalOnly = !alreadyBound && saBindings.some((b) => b.role === 'roles/iam.serviceAccountUser' && b.condition);
-        if (alreadyBound) {
+        // Conditional-binding semantics (audit round 20): only an unconditional
+        // binding satisfies serviceAccountUser; conditional-only membership or
+        // conditional-only policies fail closed, and mixed policies append only
+        // to the unconditional binding.
+        const roleBindings = saBindings.filter((b) => b.role === 'roles/iam.serviceAccountUser');
+        const unconditionalBinding = roleBindings.find((b) => !b.condition);
+        if (unconditionalBinding && (unconditionalBinding.members || []).includes(`user:${operatorEmail}`)) {
           setSaAutoProgress(`Operator attach permission already bound on ${saEmail}`);
-        } else if (conditionalOnly) {
+        } else if (roleBindings.some((b) => b.condition && (b.members || []).includes(`user:${operatorEmail}`))) {
+          throw new Error(
+            'Refusing to assume or upgrade roles/iam.serviceAccountUser: operator is only bound via a CONDITIONAL ' +
+            'binding whose CEL condition cannot be verified here.'
+          );
+        } else if (!unconditionalBinding && roleBindings.some((b) => b.condition)) {
           throw new Error(
             'Refusing to grant roles/iam.serviceAccountUser: only CONDITIONAL bindings exist for it — ' +
             'granting unconditionally would bypass their conditions.'
           );
         } else {
-        const suBinding = saBindings.find((b) => b.role === 'roles/iam.serviceAccountUser' && !b.condition);
-        if (!suBinding) saBindings.push({ role: 'roles/iam.serviceAccountUser', members: [`user:${operatorEmail}`] });
-        else if (!suBinding.members.includes(`user:${operatorEmail}`)) suBinding.members.push(`user:${operatorEmail}`);
-        const suSet = await fetch(`${saBase}:setIamPolicy`, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag, version: 3 } })
-        });
-        if (!suSet.ok) throw new Error('Could not grant serviceAccountUser on the runtime SA to ' + operatorEmail);
+          if (!unconditionalBinding) saBindings.push({ role: 'roles/iam.serviceAccountUser', members: [`user:${operatorEmail}`] });
+          else {
+            unconditionalBinding.members = unconditionalBinding.members || [];
+            if (!unconditionalBinding.members.includes(`user:${operatorEmail}`)) unconditionalBinding.members.push(`user:${operatorEmail}`);
+          }
+          const suSet = await fetch(`${saBase}:setIamPolicy`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag, version: 3 } })
+          });
+          if (!suSet.ok) throw new Error('Could not grant serviceAccountUser on the runtime SA to ' + operatorEmail);
         }
       }
 

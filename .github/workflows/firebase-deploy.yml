@@ -317,6 +317,71 @@ jobs:
               exit 1
             }
           fi
+          # Full staging-pool provider enumeration (audit round 20): e2e-test-runner
+          # trusts principalSet://.../STAGING_POOL/attribute.e2e_runner/allowed at
+          # the POOL level. Before binding trust, list EVERY non-deleted provider
+          # in the staging pool and fail closed if any unexpected provider exists,
+          # if the staging deploy provider can emit attribute.e2e_runner (or lacks
+          # a repo-scoped GitHub OIDC condition), or if e2e-runner-provider drifted.
+          STAGING_POOL_ID="${STAGING_POOL##*/workloadIdentityPools/}"
+          STAGING_DEPLOY_PROVIDER_ID="${{ vars.GCP_WIF_PROVIDER }}"
+          STAGING_DEPLOY_PROVIDER_ID="${STAGING_DEPLOY_PROVIDER_ID##*/providers/}"
+          if [ -z "$STAGING_POOL_ID" ] || [ -z "$STAGING_DEPLOY_PROVIDER_ID" ]; then
+            echo "::error::Could not parse staging pool/provider IDs from vars.GCP_WIF_PROVIDER."
+            exit 1
+          fi
+          if ! STAGING_PROVS_JSON=$(gcloud iam workload-identity-pools providers list \
+              --project "$STAGING_PROJECT" --location=global \
+              --workload-identity-pool="$STAGING_POOL_ID" --format=json 2>/dev/null); then
+            echo "::error::Failed to list WIF providers in staging pool $STAGING_POOL_ID (fail closed)."
+            exit 1
+          fi
+          if ! echo "$STAGING_PROVS_JSON" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
+            echo "::error::Unparseable or empty provider list for staging pool $STAGING_POOL_ID (fail closed)."
+            exit 1
+          fi
+          BAD_STAGING_PROVS=$(echo "$STAGING_PROVS_JSON" | jq -r \
+            --arg deploy_prov "$STAGING_DEPLOY_PROVIDER_ID" \
+            --arg issuer "$EXPECTED_ISSUER" \
+            --arg cond "$EXPECTED_CONDITION" \
+            --arg repo "${{ github.repository }}" '
+            .[]
+            | select((.state // "") != "DELETED")
+            | ((.name // "") | split("/") | last) as $id
+            | if $id == "e2e-runner-provider" then
+                if (.state == "ACTIVE"
+                    and ((.disabled // false) == false)
+                    and (.oidc.issuerUri // "") == $issuer
+                    and (((.attributeMapping // {}) | keys | sort) == ["attribute.e2e_runner", "google.subject"])
+                    and .attributeMapping["google.subject"] == "assertion.sub"
+                    and .attributeMapping["attribute.e2e_runner"] == "'\''allowed'\''"
+                    and (.attributeCondition // "") == $cond)
+                then empty
+                else "e2e-runner-provider drifted from verified config: " + (.name // "?")
+                end
+              elif $id == $deploy_prov then
+                if (((.attributeMapping // {}) | has("attribute.e2e_runner") | not)
+                    and (((.attributeMapping // {}) | to_entries | all((.value | tostring) | contains("e2e_runner") | not)))
+                    and (.oidc.issuerUri // "") == $issuer
+                    and ((.attributeCondition // "") | contains($repo)))
+                then empty
+                else "staging deploy provider " + $id + " maps e2e_runner or lacks repo-scoped GitHub OIDC condition"
+                end
+              else
+                "unexpected provider in staging pool " + (.name // "?") + " (state=" + (.state // "?") + ")"
+              end
+          ')
+          if [ -n "$BAD_STAGING_PROVS" ]; then
+            echo "::error::Staging WIF pool provider verification failed — refusing to bind e2e trust:"
+            echo "$BAD_STAGING_PROVS"
+            exit 1
+          fi
+          echo "$STAGING_PROVS_JSON" | jq -e '
+            any(.[]; ((.name // "") | split("/") | last) == "e2e-runner-provider" and .state == "ACTIVE" and ((.disabled // false) == false))
+          ' >/dev/null || {
+            echo "::error::Active e2e-runner-provider missing from staging pool provider list."
+            exit 1
+          }
           EXPECTED_WIF_MEMBER="principalSet://iam.googleapis.com/${STAGING_POOL}/attribute.e2e_runner/allowed"
           gcloud iam service-accounts add-iam-policy-binding "$E2E_SA" \
             --member="$EXPECTED_WIF_MEMBER" \

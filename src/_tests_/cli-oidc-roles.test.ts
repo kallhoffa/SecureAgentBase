@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setupOidc, assertValidRepoName } from '../../cli/src/lib/github';
-import { fetchVmLogs, createServiceAccount } from '../../cli/src/lib/gcp';
+import { fetchVmLogs, createServiceAccount, grantRole } from '../../cli/src/lib/gcp';
 import type { AuthClient } from '../../cli/src/lib/auth';
 
 const mockAuth: AuthClient = {
@@ -174,5 +174,95 @@ describe('createServiceAccount (GET-before-POST, Option C)', () => {
     const postUrl = String(fetchMock.mock.calls[1][0]);
     expect(postUrl).toContain('/serviceAccounts');
     expect(String(fetchMock.mock.calls[1][1]?.method)).toBe('POST');
+  });
+});
+
+describe('grantRole conditional-binding semantics (audit round 20)', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('short-circuits with zero writes when member is already in an unconditional binding', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, {
+        etag: 'e1',
+        bindings: [{ role: 'roles/firebase.admin', members: ['serviceAccount:sa@p.iam.gserviceaccount.com'] }],
+      })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await grantRole(mockAuth, 'projects/fresh-proj-123', 'serviceAccount:sa@p.iam.gserviceaccount.com', 'roles/firebase.admin');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed when member is only bound via a conditional binding (no silent skip or upgrade)', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, {
+        etag: 'e1',
+        bindings: [{
+          role: 'roles/firebase.admin',
+          members: ['serviceAccount:sa@p.iam.gserviceaccount.com'],
+          condition: { title: 'scoped', expression: 'request.time < timestamp("2025-01-01T00:00:00Z")' },
+        }],
+      })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      grantRole(mockAuth, 'projects/fresh-proj-123', 'serviceAccount:sa@p.iam.gserviceaccount.com', 'roles/firebase.admin')
+    ).rejects.toThrow(/Refusing to assume or upgrade/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('appends to the unconditional binding in a mixed conditional + unconditional policy', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          etag: 'e1',
+          bindings: [
+            {
+              role: 'roles/firebase.admin',
+              members: ['user:temp@example.com'],
+              condition: { title: 'temp', expression: 'request.time < timestamp("2027-01-01T00:00:00Z")' },
+            },
+            {
+              role: 'roles/firebase.admin',
+              members: ['user:owner@example.com'],
+            },
+          ],
+        })
+      )
+      .mockResolvedValueOnce(jsonResponse(200, {}));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await grantRole(mockAuth, 'projects/fresh-proj-123', 'serviceAccount:sa@p.iam.gserviceaccount.com', 'roles/firebase.admin');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    expect(body.policy.bindings[0].members).toEqual(['user:temp@example.com']);
+    expect(body.policy.bindings[1].members).toEqual([
+      'user:owner@example.com',
+      'serviceAccount:sa@p.iam.gserviceaccount.com',
+    ]);
+  });
+
+  it('fails closed when only conditional bindings exist for the role and member is absent', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, {
+        etag: 'e1',
+        bindings: [{
+          role: 'roles/firebase.admin',
+          members: ['user:other@example.com'],
+          condition: { title: 'scoped', expression: 'request.time < timestamp("2027-01-01T00:00:00Z")' },
+        }],
+      })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      grantRole(mockAuth, 'projects/fresh-proj-123', 'serviceAccount:sa@p.iam.gserviceaccount.com', 'roles/firebase.admin')
+    ).rejects.toThrow(/only CONDITIONAL/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
