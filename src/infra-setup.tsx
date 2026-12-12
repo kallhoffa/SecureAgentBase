@@ -598,13 +598,33 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       // that owns the OAuth token); fall back to the app-auth email.
       const grantEmail = gcpConsentEmail || user?.email || '';
       if (grantEmail) {
-        addMemberToBinding(bindings, 'roles/firebase.admin', `user:${grantEmail}`);
-        await fetch(gcpApiProjectUrl(projectIdVal, 'setIamPolicy'), {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
-        });
-        await new Promise(r => setTimeout(r, 15000));
+        // Conditional-binding semantics (audit round 20): only an unconditional
+        // binding satisfies roles/firebase.admin (short-circuiting writes);
+        // conditional-only membership or conditional-only policies fail closed,
+        // and mixed policies append only to the unconditional binding.
+        const roleBindings = bindings.filter(b => b.role === 'roles/firebase.admin');
+        const unconditionalBinding = roleBindings.find(b => !b.condition);
+        if (unconditionalBinding && (unconditionalBinding.members || []).includes(`user:${grantEmail}`)) {
+          // already bound unconditionally — no write needed
+        } else if (roleBindings.some(b => b.condition && (b.members || []).includes(`user:${grantEmail}`))) {
+          throw new Error(
+            'Refusing to assume or upgrade roles/firebase.admin: user is only bound via a CONDITIONAL ' +
+            'binding whose CEL condition cannot be verified here.'
+          );
+        } else if (!unconditionalBinding && roleBindings.some(b => b.condition)) {
+          throw new Error(
+            'Refusing to grant roles/firebase.admin: only CONDITIONAL bindings exist for it — ' +
+            'granting unconditionally would bypass their conditions.'
+          );
+        } else {
+          addMemberToBinding(bindings, 'roles/firebase.admin', `user:${grantEmail}`);
+          await fetch(gcpApiProjectUrl(projectIdVal, 'setIamPolicy'), {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
+          });
+          await new Promise(r => setTimeout(r, 15000));
+        }
       }
     }
 
@@ -674,8 +694,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     setFirebaseAutoConfigMessage('Configuring Firebase projects...');
     setError(null);
 
-    let stagingConfig = null, productionConfig = null;
-    let stagingClientId = null, productionClientId = null;
+    let stagingConfig, productionConfig;
+    let stagingClientId, productionClientId;
     try {
       if (selectedFirebaseStagingProject) {
         const stagingResult = await setupFirebaseProject(selectedFirebaseStagingProject, 'Staging');
@@ -830,7 +850,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         setError(friendly);
         // Re-throw so the caller's error box shows the actionable message
         // (the token is now null, so the in-section connect banner renders).
-        throw new Error(friendly);
+        // cause preserved: the underlying 401 lives in the console.
+        throw new Error(friendly, { cause: err });
       } else {
         setOidcSetupStep(`Failed: ${err.message}`);
         setError('OIDC setup failed: ' + err.message);
@@ -1596,13 +1617,36 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     return email;
   };
 
-  const addMemberToBinding = (bindings, role, member) => {
-    let binding = bindings.find(b => b.role === role);
-    if (!binding) {
-      bindings.push({ role, members: [member] });
-    } else if (!binding.members.includes(member)) {
-      binding.members.push(member);
+  // Conditional-binding semantics (audit round 21): reject conditional
+  // membership for `member` and reject conditional-only role bindings before
+  // touching the policy. Only reuse or create an unconditional binding when no
+  // conflicting conditional grant exists. Returns true when bindings changed,
+  // false when the member already holds an unconditional grant (no write).
+  const addMemberToBinding = (bindings, role, member): boolean => {
+    const roleBindings = bindings.filter(b => b.role === role);
+    const unconditional = roleBindings.find(b => !b.condition);
+    if (unconditional && (unconditional.members || []).includes(member)) {
+      return false;
     }
+    if (roleBindings.some(b => b.condition && (b.members || []).includes(member))) {
+      throw new Error(
+        `Refusing to assume or upgrade ${role} for ${member}: member is only bound via a CONDITIONAL ` +
+        'binding whose CEL condition cannot be verified here.'
+      );
+    }
+    if (!unconditional && roleBindings.some(b => b.condition)) {
+      throw new Error(
+        `Refusing to grant ${role} to ${member}: only CONDITIONAL bindings exist for it — ` +
+        'granting unconditionally would bypass their conditions.'
+      );
+    }
+    if (!unconditional) {
+      bindings.push({ role, members: [member] });
+    } else {
+      unconditional.members = unconditional.members || [];
+      unconditional.members.push(member);
+    }
+    return true;
   };
 
   const grantUserBillingAccountRole = async (accountName, token, targetEmail) => {
@@ -1627,7 +1671,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       }
       const policy = await policyResp.json();
       const bindings = policy.bindings || [];
-      addMemberToBinding(bindings, 'roles/billing.user', `user:${targetEmail}`);
+      let mutated = false;
+      try {
+        mutated = addMemberToBinding(bindings, 'roles/billing.user', `user:${targetEmail}`);
+      } catch (condErr) {
+        console.error('grantUserBillingAccountRole: refusing to bypass conditional IAM binding:', condErr);
+        return false;
+      }
+      if (!mutated) {
+        console.log('grantUserBillingAccountRole: user already holds unconditional billing.user');
+        return false;
+      }
       const setResp = await fetch(`https://cloudbilling.googleapis.com/v1/billingAccounts/${accountId}:setIamPolicy`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -1671,7 +1725,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         const policy = await policyResp.json();
         const bindings = policy.bindings || [];
         console.log('grantUserBillingRole: current bindings:', bindings.map(b => b.role));
-        addMemberToBinding(bindings, 'roles/billing.projectManager', `user:${targetEmail}`);
+        let mutated = false;
+        try {
+          mutated = addMemberToBinding(bindings, 'roles/billing.projectManager', `user:${targetEmail}`);
+        } catch (condErr) {
+          console.error('grantUserBillingRole: refusing to bypass conditional IAM binding:', condErr);
+          return false;
+        }
+        if (!mutated) {
+          console.log('grantUserBillingRole: user already holds unconditional billing.projectManager');
+          return false;
+        }
         console.log('grantUserBillingRole: setting IAM policy (attempt', attempt + 1, ')');
         const setResp = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:setIamPolicy`, {
           method: 'POST',
@@ -1962,15 +2026,37 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         }
         const saPolicy = await (saPol as Response).json();
         const saBindings = saPolicy.bindings || [];
-        const suBinding = saBindings.find((b) => b.role === 'roles/iam.serviceAccountUser');
-        if (!suBinding) saBindings.push({ role: 'roles/iam.serviceAccountUser', members: [`user:${operatorEmail}`] });
-        else if (!suBinding.members.includes(`user:${operatorEmail}`)) suBinding.members.push(`user:${operatorEmail}`);
-        const suSet = await fetch(`${saBase}:setIamPolicy`, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag, version: 3 } })
-        });
-        if (!suSet.ok) throw new Error('Could not grant serviceAccountUser on the runtime SA to ' + operatorEmail);
+        // Conditional-binding semantics (audit round 20): only an unconditional
+        // binding satisfies serviceAccountUser; conditional-only membership or
+        // conditional-only policies fail closed, and mixed policies append only
+        // to the unconditional binding.
+        const roleBindings = saBindings.filter((b) => b.role === 'roles/iam.serviceAccountUser');
+        const unconditionalBinding = roleBindings.find((b) => !b.condition);
+        if (unconditionalBinding && (unconditionalBinding.members || []).includes(`user:${operatorEmail}`)) {
+          setSaAutoProgress(`Operator attach permission already bound on ${saEmail}`);
+        } else if (roleBindings.some((b) => b.condition && (b.members || []).includes(`user:${operatorEmail}`))) {
+          throw new Error(
+            'Refusing to assume or upgrade roles/iam.serviceAccountUser: operator is only bound via a CONDITIONAL ' +
+            'binding whose CEL condition cannot be verified here.'
+          );
+        } else if (!unconditionalBinding && roleBindings.some((b) => b.condition)) {
+          throw new Error(
+            'Refusing to grant roles/iam.serviceAccountUser: only CONDITIONAL bindings exist for it — ' +
+            'granting unconditionally would bypass their conditions.'
+          );
+        } else {
+          if (!unconditionalBinding) saBindings.push({ role: 'roles/iam.serviceAccountUser', members: [`user:${operatorEmail}`] });
+          else {
+            unconditionalBinding.members = unconditionalBinding.members || [];
+            if (!unconditionalBinding.members.includes(`user:${operatorEmail}`)) unconditionalBinding.members.push(`user:${operatorEmail}`);
+          }
+          const suSet = await fetch(`${saBase}:setIamPolicy`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ policy: { bindings: saBindings, etag: saPolicy.etag, version: 3 } })
+          });
+          if (!suSet.ok) throw new Error('Could not grant serviceAccountUser on the runtime SA to ' + operatorEmail);
+        }
       }
 
       setSaAutoProgress('Runtime SA ready (identity-only, per-secret access)...');
@@ -2407,6 +2493,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     const e2eDiscordToken = read('__e2e_discord_token');
     const e2eDiscordGuild = read('__e2e_discord_guild');
     const e2eDiscordBotAdded = read('__e2e_discord_bot_added');
+    // NON-SECRET (Option C review): the VM-attach identity for the e2e run.
+    // Without this the wizard falls back to the DEFAULT COMPUTE SA, which
+    // the identity split forbids the e2e identity to actAs — GCE rejects
+    // the create. It is a plain email, never a credential.
+    const e2eRuntimeSa = read('__e2e_runtime_sa');
+    if (e2eRuntimeSa) {
+      setGodSaEmail(e2eRuntimeSa);
+    }
 
     if (e2eSA) {
       try {
@@ -2558,8 +2652,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   // billing from the test project, so this run must exercise the actual link
   // flow (check status → list accounts → link → verify) instead of faking
   // billingEnabled=true. This requires the e2e-test-runner SA to hold
-  // roles/billing.user on the billing account (see
-  // .github/workflows/generate-e2e-key.yml for the one-time grant).
+  // roles/billing.user on the billing account (granted out-of-band once;
+  // the workflow that used to do it, generate-e2e-key.yml, was deleted).
   const e2eBillingDoneRef = useRef(false);
   useEffect(() => {
     if (e2eBillingDoneRef.current) return;
@@ -3001,10 +3095,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       setError('Rate limit reached for Firebase setup. Try again in a minute.');
       return;
     }
-    
-    let stagingConfig = null;
-    let productionConfig = null;
-    
+    let stagingConfig;
+    let productionConfig;
     if (firebaseConfigStaging.trim()) {
       stagingConfig = parseFirebaseConfig(firebaseConfigStaging);
       if (!stagingConfig) {
@@ -3277,7 +3369,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
     setStep4Message('Storing secrets in Secret Manager...');
     log('Storing secrets in Secret Manager...');
-    let smRefs = {};
+    let smRefs;
     try {
       smRefs = await writeSecretsToSecretManager(token, log);
       if (Object.keys(smRefs).length > 0) {

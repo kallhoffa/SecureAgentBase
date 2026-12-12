@@ -72,6 +72,14 @@ const navigateWithE2E = async (page, extraParams = {}) => {
     storage.__e2e_token = Buffer.from(E2E_GCP_TOKEN).toString('base64');
   }
 
+  // NON-SECRET (Option C review): the VM-attach identity. Under the
+  // identity split the e2e identity cannot actAs the DEFAULT COMPUTE SA,
+  // so the wizard must attach the pre-provisioned secureagent-runtime SA
+  // (which holds SA-scoped serviceAccountUser for it).
+  if (E2E_GCP_PROJECT_ID) {
+    storage.__e2e_runtime_sa = `secureagent-runtime@${E2E_GCP_PROJECT_ID}.iam.gserviceaccount.com`;
+  }
+
   if (E2E_GCP_PROJECT_ID) {
     storage.__e2e_project_id = E2E_GCP_PROJECT_ID;
   }

@@ -107,6 +107,8 @@ describe('CLI fresh-project Firebase onboarding', () => {
   it('polls :addFirebase Operation and handles ALREADY_FIREBASE_PROJECT cleanly', async () => {
     const fetchMock = vi
       .fn()
+      // GET-first (Option C review): not yet a Firebase project -> 404.
+      .mockResolvedValueOnce(jsonResponse(404, { error: { code: 404 } }))
       .mockResolvedValueOnce(jsonResponse(200, { name: 'operations/addfb.1' }))
       .mockResolvedValueOnce(jsonResponse(200, { name: 'operations/addfb.1', done: true }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -114,12 +116,26 @@ describe('CLI fresh-project Firebase onboarding', () => {
     const promise = addFirebaseToProject(mockAuth, 'fresh-proj-123');
     await vi.runAllTimersAsync();
     await expect(promise).resolves.toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('firebase.googleapis.com/v1beta1/projects/fresh-proj-123');
+  });
+
+  it('short-circuits addFirebaseToProject when the project is already added (read-only)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { projectId: 'fresh-proj-123', displayName: 'x' }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(addFirebaseToProject(mockAuth, 'fresh-proj-123')).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain(':addFirebase');
   });
 
   it('completes setupFirebaseProject end-to-end on a brand-new project with propagation lag', async () => {
     const fetchMock = vi
       .fn()
+      // 0. GET-first (Option C review): not yet a Firebase project -> 404.
+      .mockResolvedValueOnce(jsonResponse(404, { error: { code: 404 } }))
       // 1. :addFirebase returns Operation
       .mockResolvedValueOnce(jsonResponse(200, { name: 'operations/addfb.2' }))
       // 2. Poll :addFirebase -> done
@@ -154,7 +170,7 @@ describe('CLI fresh-project Firebase onboarding', () => {
 
     expect(result.appId).toBe('1:777:web:brandnew');
     expect(result.config.apiKey).toBe('AIzaFresh');
-    const patchBody = JSON.parse(String(fetchMock.mock.calls[9][1]?.body));
+    const patchBody = JSON.parse(String(fetchMock.mock.calls[10][1]?.body));
     expect(patchBody.authorizedDomains).toEqual([
       'localhost',
       'fresh-proj-123.web.app',

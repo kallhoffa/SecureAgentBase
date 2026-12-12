@@ -109,3 +109,188 @@ rules:
       audit found does not require this flag (docs/security-invariants.md).
     severity: ERROR
     languages: [regex]
+
+  - id: deploy-sa-security-admin
+    # Grants may hide in workflows too (the e2e role loop once shipped
+    # securityAdmin to a deploy identity — audit finding). Grant-shaped
+    # contexts only: revocation lists (revokeRole / revokeLegacyRuntimeRoles)
+    # legitimately name the role they strip, and the unit test asserting
+    # absence must keep its literal.
+    pattern-regex: (grantRole\(| add-iam-policy-binding[^\n]*)roles/iam\.securityAdmin
+    paths:
+      include:
+        - "cli/src/**"
+        - "src/**"
+        - ".github/workflows/**"
+        - "functions/**"
+      exclude:
+        - "**/_tests_/**"
+    message: >-
+      roles/iam.securityAdmin granted to a firebase-deploy service account.
+      Deploy SAs only deploy Firebase hosting/rules — a leaked deploy token
+      must not own project IAM. Role set is fixed to firebase.admin,
+      datastore.owner, and the two serviceusage roles
+      (docs/security-invariants.md §7, wizard-parity).
+    severity: ERROR
+    languages: [regex]
+
+  - id: storage-rules-public-read
+    pattern-regex: allow\s+read\s*:\s*if\s+true
+    paths:
+      include:
+        - "storage.rules"
+    message: >-
+      storage.rules allows public read. No storage feature ships — the
+      catch-all stays deny-by-default, and a future feature writes its own
+      narrowly-scoped authenticated match block.
+    severity: ERROR
+    languages: [regex]
+
+  - id: startup-script-unpinned-third-party-clone
+    pattern-regex: git clone (?!.*@)[^\n]*(mattpocock|github\.com/(?!\$\{TEMPLATE_|kallhoffa/))
+    paths:
+      include:
+        - "shared/startup-script.sh"
+    message: >-
+      Boot-time clone of a floating third-party repo as root. Skills vendor
+      from the template checkout's own .opencode/skills/ — no unpinned
+      remote, no checksum-less supply-chain input at boot
+      (docs/security-invariants.md §11).
+    severity: ERROR
+    languages: [regex]
+
+  - id: cel-condition-unvalidated-repo
+    # Structural, not regex: the guard (assertValidRepoName) lives at the top
+    # of the same function, so only interpolations NOT covered by a guard fire.
+    patterns:
+      - pattern: |
+          { ..., attributeCondition: `...${...}...`, ... }
+      - pattern-not-inside: |
+          function $FUNC(...) {
+            ...
+            assertValidRepoName(...);
+            ...
+          }
+      # Arrow-function shape (createWorkloadIdentityProvider et al).
+      - pattern-not-inside: |
+          (...) => {
+            ...
+            assertValidRepoName(...);
+            ...
+          }
+    paths:
+      include:
+        - "cli/src/"
+        - "src/"
+    message: >-
+      repoFullName interpolated into a CEL attributeCondition without an
+      assertValidRepoName guard in the enclosing function — a crafted repo
+      name can break out of the quoted CEL string and widen the GitHub OIDC
+      trust to ANY repository (invariant §7). Call assertValidRepoName first.
+    severity: ERROR
+    languages: [typescript, javascript]
+
+  - id: e2e-runtime-iam-admin-grant
+    # Option C (operator decision): runtime e2e identities must NEVER hold a
+    # policy-write or SA-admin role — securityReviewer (read-only) +
+    # bootstrap pre-provisioning is the pattern. Caught in audit rounds 3-6.
+    # Grant-shaped lines only: ' add-iam-policy-binding' (leading space)
+    # never matches inside remove-iam-policy-binding, and revocation role
+    # lists legitimately name the roles they strip.
+    pattern-regex: ' add-iam-policy-binding[^\n]*roles/(iam\.securityAdmin|iam\.serviceAccountKeyAdmin|resourcemanager\.projectIamAdmin|iam\.serviceAccountAdmin|iam\.roleAdmin|iam\.workloadIdentityPoolAdmin|iam\.serviceAccountTokenCreator)'
+    paths:
+      include:
+        - ".github/workflows/**"
+    message: >-
+      An e2e/runtime grant loop hands out an IAM-admin or trust-editing role
+      (securityAdmin / projectIamAdmin / serviceAccountAdmin / roleAdmin /
+      workloadIdentityPoolAdmin / serviceAccountTokenCreator).
+      Runtime identities get read-only securityReviewer; every required
+      binding is pre-provisioned by the trusted bootstrap identity so the
+      CLI's read-before-write checks short-circuit. A stolen WIF token
+      must not be able to self-escalate or mint keys.
+    severity: ERROR
+    languages: [regex]
+
+  - id: iam-admin-role-literal-binding
+    # Multiline evasion guard (audit round 16): the add-binding rule above
+    # requires the role on the same line, but gcloud commands split --role
+    # onto continuation lines. Any LITERAL forbidden role on a --role= line
+    # in a workflow fails — legitimate revocations use variables (they
+    # enumerate a list), so this only fires on hardcoded grants.
+    pattern-regex: --role="roles/(iam\.securityAdmin|iam\.serviceAccountKeyAdmin|resourcemanager\.projectIamAdmin|iam\.serviceAccountAdmin|iam\.roleAdmin|iam\.workloadIdentityPoolAdmin|iam\.serviceAccountTokenCreator)"
+    paths:
+      include:
+        - ".github/workflows/**"
+    message: >-
+      A workflow binds a literal IAM-admin or trust-editing role
+      (multiline form). Runtime/e2e identities get read-only
+      securityReviewer + bootstrap pre-provisioning; if this is a
+      revocation, enumerate the roles in a variable instead.
+    severity: ERROR
+    languages: [regex]
+
+  - id: node-http-non-metadata
+    # Ratchet rule (invariant §13): node:http sends plaintext HTTP. Flag EVERY
+    # http.get / http.request call with no pattern-not subset exemption (which
+    # extra object keys like `host:` could bypass). Any legitimate link-local
+    # metadata call must carry a visible inline nosemgrep exemption.
+    patterns:
+      - pattern-either:
+          - pattern: $HTTP.get(...)
+          - pattern: $HTTP.request(...)
+      - pattern-either:
+          - pattern-inside: |
+              import $HTTP from 'node:http';
+              ...
+          - pattern-inside: |
+              import $HTTP from 'http';
+              ...
+          - pattern-inside: |
+              import * as $HTTP from 'node:http';
+              ...
+          - pattern-inside: |
+              import * as $HTTP from 'http';
+              ...
+          - pattern-inside: |
+              const $HTTP = require('node:http');
+              ...
+          - pattern-inside: |
+              const $HTTP = require('http');
+              ...
+    paths:
+      include:
+        - "src/**"
+        - "cli/src/**"
+        - "functions/**"
+        - "scripts/**"
+      exclude:
+        - "**/_tests_/**"
+        - "**/*.test.*"
+    message: >-
+      Plaintext node:http request detected. Use HTTPS (fetch / node:https) for
+      all external hosts; only a documented link-local GCP metadata call may
+      carry an inline nosemgrep exemption (docs/security-invariants.md §13).
+    severity: ERROR
+    languages: [javascript, typescript]
+
+  - id: node-http-named-import
+    # Closes alias, destructuring, dynamic-import, and chained-require bypasses
+    # of node-http-non-metadata (regex avoids AST ellipsis matching default imports).
+    pattern-regex: >-
+      (import\s+(?:type\s+)?(?:\{[^}]*\}|\w+\s*,\s*\{[^}]*\})\s*from\s*['"](?:node:)?http['"]|\{\s*[^}]+\}\s*=\s*require\(\s*['"](?:node:)?http['"]\s*\)|import\(\s*['"](?:node:)?http['"]\s*\)|require\(\s*['"](?:node:)?http['"]\s*\)\s*\.)
+    paths:
+      include:
+        - "src/**"
+        - "cli/src/**"
+        - "functions/**"
+        - "scripts/**"
+      exclude:
+        - "**/_tests_/**"
+        - "**/*.test.*"
+    message: >-
+      Named, destructured, dynamic, or chained import of plaintext node:http is
+      disallowed so all HTTP calls stay auditable under node-http-non-metadata.
+      Use HTTPS for all non-metadata requests (docs/security-invariants.md §13).
+    severity: ERROR
+    languages: [regex]
