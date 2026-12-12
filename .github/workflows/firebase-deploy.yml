@@ -158,13 +158,79 @@ jobs:
             echo "::error::could not resolve the test-project WIF pool resource name."
             exit 1
           fi
-          gcloud iam workload-identity-pools providers create-oidc github-provider \
-            --project "$PROJECT" --location=global \
-            --workload-identity-pool=firebase-deploy-pool \
-            --issuer-uri="https://token.actions.githubusercontent.com" \
-            --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-            --attribute-condition="assertion.repository == '${{ github.repository_owner }}/${{ vars.E2E_GITHUB_REPO || 'agentbase-testing' }}'" \
-            2>/dev/null || true
+          TEST_REPO="${{ github.repository_owner }}/${{ vars.E2E_GITHUB_REPO || 'agentbase-testing' }}"
+          TEST_ISSUER="https://token.actions.githubusercontent.com"
+          TEST_CONDITION="assertion.repository == '${TEST_REPO}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+\$'))"
+          TEST_MAPPING="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.ref=assertion.ref"
+
+          # Read-first + fail-closed verify (audit round 19): github-provider
+          # grants deploy SAs firebase.admin + datastore.owner on the E2E
+          # project, so it MUST restrict ref to main + strict semver tags,
+          # never repository-only.
+          TEST_PROV_OK=false
+          if TEST_PROV_JSON=$(gcloud iam workload-identity-pools providers describe github-provider \
+              --project "$PROJECT" --location=global \
+              --workload-identity-pool=firebase-deploy-pool --format=json 2>/dev/null); then
+            if echo "$TEST_PROV_JSON" | jq -e \
+                --arg issuer "$TEST_ISSUER" \
+                --arg cond "$TEST_CONDITION" \
+                '.state == "ACTIVE"
+                 and ((.disabled // false) == false)
+                 and .oidc.issuerUri == $issuer
+                 and .attributeMapping["google.subject"] == "assertion.sub"
+                 and .attributeMapping["attribute.actor"] == "assertion.actor"
+                 and .attributeMapping["attribute.repository"] == "assertion.repository"
+                 and .attributeMapping["attribute.ref"] == "assertion.ref"
+                 and .attributeCondition == $cond' >/dev/null 2>&1; then
+              TEST_PROV_OK=true
+            else
+              gcloud iam workload-identity-pools providers update-oidc github-provider \
+                --project "$PROJECT" --location=global \
+                --workload-identity-pool=firebase-deploy-pool \
+                --issuer-uri="$TEST_ISSUER" \
+                --attribute-mapping="$TEST_MAPPING" \
+                --attribute-condition="$TEST_CONDITION"
+            fi
+          else
+            gcloud iam workload-identity-pools providers create-oidc github-provider \
+              --project "$PROJECT" --location=global \
+              --workload-identity-pool=firebase-deploy-pool \
+              --issuer-uri="$TEST_ISSUER" \
+              --attribute-mapping="$TEST_MAPPING" \
+              --attribute-condition="$TEST_CONDITION"
+          fi
+          if [ "$TEST_PROV_OK" != "true" ]; then
+            TEST_PROV_JSON=$(gcloud iam workload-identity-pools providers describe github-provider \
+              --project "$PROJECT" --location=global \
+              --workload-identity-pool=firebase-deploy-pool --format=json)
+            echo "$TEST_PROV_JSON" | jq -e \
+              --arg issuer "$TEST_ISSUER" \
+              --arg cond "$TEST_CONDITION" \
+              '.state == "ACTIVE"
+               and ((.disabled // false) == false)
+               and .oidc.issuerUri == $issuer
+               and .attributeMapping["google.subject"] == "assertion.sub"
+               and .attributeMapping["attribute.actor"] == "assertion.actor"
+               and .attributeMapping["attribute.repository"] == "assertion.repository"
+               and .attributeMapping["attribute.ref"] == "assertion.ref"
+               and .attributeCondition == $cond' >/dev/null || {
+              echo "::error::test-project github-provider failed post-write verification."
+              exit 1
+            }
+          fi
+          if ! TEST_PROVS_JSON=$(gcloud iam workload-identity-pools providers list \
+              --project "$PROJECT" --location=global \
+              --workload-identity-pool=firebase-deploy-pool \
+              --format=json 2>/dev/null); then
+            echo "::error::Failed to list WIF providers in test-project firebase-deploy-pool (fail closed)."
+            exit 1
+          fi
+          EXTRA_PROVS=$(echo "$TEST_PROVS_JSON" | jq -r '.[] | select(.state == "ACTIVE" and ((.name | split("/") | last) != "github-provider")) | .name')
+          if [ -n "$EXTRA_PROVS" ]; then
+            echo "::error::Unexpected active WIF provider(s) in test-project firebase-deploy-pool:"
+            echo "$EXTRA_PROVS"
+            exit 1
+          fi
           # 1) Deploy SAs + their four Firebase deploy roles.
           for sa_id in firebase-deploy-staging firebase-deploy-prod; do
             SA_EMAIL="${sa_id}@${PROJECT}.iam.gserviceaccount.com"
@@ -379,6 +445,45 @@ jobs:
               exit 1
             fi
           done
+          # Exact WIF trust allowlist on e2e-test-runner (audit rounds 17-20):
+          # strip every workloadIdentityUser member other than the dedicated
+          # ref-restricted e2e-runner-provider principalSet, then fail-closed
+          # verify ONLY $EXPECTED_WIF_MEMBER remains (and is present).
+          for member in $(gcloud iam service-accounts get-iam-policy "$E2E_SA" --project "$PROJECT" --format=json 2>/dev/null \
+              | jq -r --arg ok "$EXPECTED_WIF_MEMBER" '
+                  .bindings[]?
+                  | select(.role == "roles/iam.workloadIdentityUser")
+                  | .members[]?
+                  | select(. != $ok)' | sort -u); do
+            gcloud iam service-accounts remove-iam-policy-binding "$E2E_SA" \
+              --member="$member" --role="roles/iam.workloadIdentityUser" \
+              --all --project "$PROJECT" >/dev/null 2>&1 || true
+          done
+          if ! E2E_SAPOL=$(gcloud iam service-accounts get-iam-policy "$E2E_SA" --project "$PROJECT" --format=json 2>/dev/null); then
+            echo "::error::SA policy read failed for $E2E_SA — cannot verify the WIF trust scope."
+            exit 1
+          fi
+          if ! echo "$E2E_SAPOL" | jq empty 2>/dev/null; then
+            echo "::error::unparseable SA policy for $E2E_SA — refusing to declare its WIF trust clean."
+            exit 1
+          fi
+          BAD_TRUST=$(echo "$E2E_SAPOL" | jq -r --arg ok "$EXPECTED_WIF_MEMBER" '
+            .bindings[]?
+            | select(.role == "roles/iam.workloadIdentityUser")
+            | .members[]?
+            | select(. != $ok)
+          ')
+          if [ -n "$BAD_TRUST" ]; then
+            echo "::error::Unexpected WIF trust members survive on $E2E_SA (only $EXPECTED_WIF_MEMBER is allowed):"
+            echo "$BAD_TRUST"
+            exit 1
+          fi
+          echo "$E2E_SAPOL" | jq -e --arg ok "$EXPECTED_WIF_MEMBER" '
+            (.bindings[]? | select(.role == "roles/iam.workloadIdentityUser" and ((.members // []) | any(. == $ok)))) != null
+          ' >/dev/null || {
+            echo "::error::Expected ref-restricted WIF member missing on $E2E_SA: $EXPECTED_WIF_MEMBER"
+            exit 1
+          }
           # Ancestor-aware inherited-grant verification (round 19 review):
           # project-scoped Policy Analyzer never sees org/folder
           # inheritance, and without --show-response the gcloud wrapper

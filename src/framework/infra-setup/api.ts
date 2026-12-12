@@ -202,7 +202,7 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`,
       token
     );
-    const expectedCondition = `assertion.repository == '${repoFullName}'`;
+    const expectedCondition = `assertion.repository == '${repoFullName}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`;
     if (existing?.attributeCondition === expectedCondition) {
       log('Provider already exists with the correct attribute condition — no write needed.');
       return existing.name || providerFullName;
@@ -239,7 +239,7 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
             'attribute.repository': 'assertion.repository',
             'attribute.ref': 'assertion.ref'
           },
-          attributeCondition: `assertion.repository == '${repoFullName}'`,
+          attributeCondition: `assertion.repository == '${repoFullName}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`,
           oidc: {
             issuerUri: 'https://token.actions.githubusercontent.com'
           }
@@ -259,7 +259,7 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`,
       token
     );
-    const expectedCondition = `assertion.repository == '${repoFullName}'`;
+    const expectedCondition = `assertion.repository == '${repoFullName}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`;
     if (existing?.attributeCondition === expectedCondition) {
       log('Provider already exists with the correct attribute condition — no write needed.');
       return existing.name || providerFullName;

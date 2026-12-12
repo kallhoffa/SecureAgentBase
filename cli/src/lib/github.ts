@@ -152,7 +152,7 @@ export async function setupOidc(
 
   // Create WIF provider — GET-first: an existing provider with the right
   // condition needs zero write permission (read-only e2e identity path).
-  const expectedCondition = `assertion.repository == '${repoFullName}'`;
+  const expectedCondition = `assertion.repository == '${repoFullName}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`;
   let providerReady = false;
   try {
     const existing = await gcpFetch(
@@ -176,7 +176,7 @@ export async function setupOidc(
           'attribute.repository': 'assertion.repository',
           'attribute.ref': 'assertion.ref',
         },
-        attributeCondition: `assertion.repository == '${repoFullName}'`,
+        attributeCondition: expectedCondition,
         oidc: { issuerUri: 'https://token.actions.githubusercontent.com' },
       },
     });
@@ -186,7 +186,7 @@ export async function setupOidc(
     try {
       await gcpFetch(auth, `https://iam.googleapis.com/v1/projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}?updateMask=attributeCondition`, {
         method: 'PATCH',
-        body: { attributeCondition: `assertion.repository == '${repoFullName}'` },
+        body: { attributeCondition: expectedCondition },
       });
     } catch {
       // May not have permission to update either — that's fine

@@ -71,6 +71,7 @@ describe('CLI setupOidc (CEL injection + least-privilege roles)', () => {
     expect(everything).toContain('roles/datastore.owner');
     expect(everything).toContain('roles/serviceusage.serviceUsageConsumer');
     expect(everything).toContain('roles/serviceusage.serviceUsageAdmin');
+    expect(everything).toContain("assertion.ref == 'refs/heads/main'");
   });
 
   it('writes IAM policy version 3 so conditional bindings survive', async () => {
