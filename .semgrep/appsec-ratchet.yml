@@ -229,3 +229,68 @@ rules:
       revocation, enumerate the roles in a variable instead.
     severity: ERROR
     languages: [regex]
+
+  - id: node-http-non-metadata
+    # Ratchet rule (invariant §13): node:http sends plaintext HTTP. Flag EVERY
+    # http.get / http.request call with no pattern-not subset exemption (which
+    # extra object keys like `host:` could bypass). Any legitimate link-local
+    # metadata call must carry a visible inline nosemgrep exemption.
+    patterns:
+      - pattern-either:
+          - pattern: $HTTP.get(...)
+          - pattern: $HTTP.request(...)
+      - pattern-either:
+          - pattern-inside: |
+              import $HTTP from 'node:http';
+              ...
+          - pattern-inside: |
+              import $HTTP from 'http';
+              ...
+          - pattern-inside: |
+              import * as $HTTP from 'node:http';
+              ...
+          - pattern-inside: |
+              import * as $HTTP from 'http';
+              ...
+          - pattern-inside: |
+              const $HTTP = require('node:http');
+              ...
+          - pattern-inside: |
+              const $HTTP = require('http');
+              ...
+    paths:
+      include:
+        - "src/**"
+        - "cli/src/**"
+        - "functions/**"
+        - "scripts/**"
+      exclude:
+        - "**/_tests_/**"
+        - "**/*.test.*"
+    message: >-
+      Plaintext node:http request detected. Use HTTPS (fetch / node:https) for
+      all external hosts; only a documented link-local GCP metadata call may
+      carry an inline nosemgrep exemption (docs/security-invariants.md §13).
+    severity: ERROR
+    languages: [javascript, typescript]
+
+  - id: node-http-named-import
+    # Closes alias, destructuring, dynamic-import, and chained-require bypasses
+    # of node-http-non-metadata (regex avoids AST ellipsis matching default imports).
+    pattern-regex: >-
+      (import\s+(?:type\s+)?(?:\{[^}]*\}|\w+\s*,\s*\{[^}]*\})\s*from\s*['"](?:node:)?http['"]|\{\s*[^}]+\}\s*=\s*require\(\s*['"](?:node:)?http['"]\s*\)|import\(\s*['"](?:node:)?http['"]\s*\)|require\(\s*['"](?:node:)?http['"]\s*\)\s*\.)
+    paths:
+      include:
+        - "src/**"
+        - "cli/src/**"
+        - "functions/**"
+        - "scripts/**"
+      exclude:
+        - "**/_tests_/**"
+        - "**/*.test.*"
+    message: >-
+      Named, destructured, dynamic, or chained import of plaintext node:http is
+      disallowed so all HTTP calls stay auditable under node-http-non-metadata.
+      Use HTTPS for all non-metadata requests (docs/security-invariants.md §13).
+    severity: ERROR
+    languages: [regex]

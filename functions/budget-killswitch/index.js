@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { CloudEventsFunction } from '@google-cloud/functions-framework';
 
 const BILLING_THRESHOLD_DOLLARS = parseFloat(process.env.BILLING_THRESHOLD) || 1.0;
@@ -9,19 +10,58 @@ const PROJECT_ID = process.env.GCP_PROJECT;
 // versions dragged in 21 known vulnerabilities (13 high, 1 critical,
 // protobufjs/gax chains), and everything this function does is four REST
 // calls on a budget-alert cadence.
-const getToken = async () => {
-  // The GCP metadata server is http-only BY DESIGN: a link-local endpoint
-  // (metadata.google.internal, 169.254.169.254) reachable only from inside
-  // the VM/Cloud Function runtime — Google's own clients query it over
-  // plain HTTP; TLS would be rejected. Inline suppression (a nosemgrep
-  // comment on a separate line is not honored by the engine):
-  const resp = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', { // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request, react-insecure-request
-    headers: { 'Metadata-Flavor': 'Google' },
+const getToken = () =>
+  new Promise((resolve, reject) => {
+    // The GCP metadata server (metadata.google.internal / 169.254.169.254) is
+    // link-local and HTTP-only by design — TLS is rejected by the runtime.
+    // Using node:http directly enforces an explicit 10s socket timeout, a 64KB
+    // response size cap, and strict status/JSON validation. All plaintext
+    // node:http calls are blocked repo-wide by .semgrep/appsec-ratchet.yml
+    // (node-http-non-metadata / node-http-named-import); this single link-local
+    // metadata call carries an explicit, auditable inline exemption.
+    const req = http.get( // nosemgrep: node-http-non-metadata
+      {
+        hostname: 'metadata.google.internal',
+        path: '/computeMetadata/v1/instance/service-accounts/default/token',
+        headers: { 'Metadata-Flavor': 'Google' },
+        timeout: 10000,
+      },
+      (res) => {
+        const chunks = [];
+        let totalBytes = 0;
+        res.on('data', (chunk) => {
+          totalBytes += chunk.length;
+          if (totalBytes > 65536) {
+            req.destroy(new Error('metadata token response exceeded 64KB'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          if (status < 200 || status >= 300) {
+            reject(new Error(`metadata token fetch failed: HTTP ${status}`));
+            return;
+          }
+          try {
+            const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            if (!data?.access_token) {
+              reject(new Error('metadata token response missing access_token'));
+              return;
+            }
+            resolve(data.access_token);
+          } catch (err) {
+            reject(new Error(`metadata token response invalid JSON: ${err.message}`));
+          }
+        });
+        res.on('error', reject);
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('metadata token fetch timed out'));
+    });
+    req.on('error', reject);
   });
-  if (!resp.ok) throw new Error(`metadata token fetch failed: HTTP ${resp.status}`);
-  const data = await resp.json();
-  return data.access_token;
-};
 
 const gcpFetch = async (url, token, init = {}) => {
   const resp = await fetch(url, {

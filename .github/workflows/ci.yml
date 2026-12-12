@@ -116,9 +116,9 @@ jobs:
         run: npm ci --ignore-scripts --prefix scripts/ci-tools
 
       - name: Run Firestore rules tests (emulator)
-        run: npm run test:rules
-        env:
-          PATH: "${{ github.workspace }}/scripts/ci-tools/node_modules/.bin:${PATH}"
+        run: |
+          export PATH="$PWD/scripts/ci-tools/node_modules/.bin:$PATH"
+          npm run test:rules
 
 
   cli-build:
