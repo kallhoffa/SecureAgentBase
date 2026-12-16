@@ -35,3 +35,78 @@ describe('GitHub Actions workflows parse as valid YAML', () => {
     });
   }
 });
+
+describe('GitHub Actions workflow expression limits', () => {
+  // GitHub Actions rejects workflows at validation time if any expression-evaluated
+  // scalar (including `run:` steps containing `${{ }}`) exceeds 21,000 characters.
+  const MAX_ACTIONS_EXPR_LENGTH = 21000;
+  const workflowRawFiles = import.meta.glob('../../.github/workflows/*.{yml,yaml}', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>;
+
+  function extractRunBlocks(content: string): Array<{ startLine: number; length: number }> {
+    const lines = content.split(/\r?\n/);
+    const blocks: Array<{ startLine: number; length: number }> = [];
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      const match = line.match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
+      if (!match) continue;
+
+      const keyCol = line.indexOf('run:');
+      const rest = match[2].trim();
+      const startLine = i + 1;
+
+      if (rest === '' || /^[|>][+-]?\d*(?:\s+#.*)?$/.test(rest)) {
+        const bodyLines: string[] = [];
+        let j = i + 1;
+        while (j < lines.length) {
+          const next = lines[j];
+          if (next.trim() === '') {
+            bodyLines.push('');
+            j += 1;
+            continue;
+          }
+          const indentMatch = next.match(/^(\s*)/);
+          const indent = indentMatch ? indentMatch[1].length : 0;
+          if (indent <= keyCol) break;
+          bodyLines.push(next);
+          j += 1;
+        }
+        const nonEmptyIndents = bodyLines
+          .filter((l) => l.trim() !== '')
+          .map((l) => {
+            const m = l.match(/^(\s*)/);
+            return m ? m[1].length : 0;
+          });
+        const minIndent = nonEmptyIndents.length > 0 ? Math.min(...nonEmptyIndents) : 0;
+        const dedented = bodyLines
+          .map((l) => (l.length >= minIndent ? l.slice(minIndent) : ''))
+          .join('\n');
+        blocks.push({ startLine, length: dedented.length });
+        i = j - 1;
+      } else {
+        blocks.push({ startLine, length: rest.length });
+      }
+    }
+
+    return blocks;
+  }
+
+  it('keeps every workflow run block below the 21,000-char expression limit', () => {
+    const entries = Object.entries(workflowRawFiles).sort(([a], [b]) => a.localeCompare(b));
+    expect(entries.length).toBeGreaterThan(0);
+
+    for (const [filePath, content] of entries) {
+      const blocks = extractRunBlocks(content);
+      for (const block of blocks) {
+        expect(
+          block.length,
+          `${filePath}:${block.startLine} run block is ${block.length} chars (limit ${MAX_ACTIONS_EXPR_LENGTH})`,
+        ).toBeLessThan(MAX_ACTIONS_EXPR_LENGTH);
+      }
+    }
+  });
+});
