@@ -110,3 +110,53 @@ describe('GitHub Actions workflow expression limits', () => {
     }
   });
 });
+
+describe('E2E bootstrap IAM & jq invariants', () => {
+  const workflowRawFiles = import.meta.glob('../../.github/workflows/*.{yml,yaml}', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>;
+
+  const bootstrapRawFiles = import.meta.glob('../../scripts/e2e-bootstrap-*.sh', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>;
+
+  const allFiles = { ...workflowRawFiles, ...bootstrapRawFiles };
+
+  it('never references the invalid roles/cloudresourcemanager.projectViewer role', () => {
+    const entries = Object.entries(allFiles);
+    expect(entries.length).toBeGreaterThan(0);
+
+    for (const [filePath, content] of entries) {
+      expect(
+        content,
+        `${filePath} references nonexistent GCP IAM role cloudresourcemanager.projectViewer (use roles/browser)`,
+      ).not.toContain('cloudresourcemanager.projectViewer');
+    }
+  });
+
+  it('never uses invalid jq `|| []` fallback syntax (must use `// []`)', () => {
+    for (const [filePath, content] of Object.entries(allFiles)) {
+      expect(
+        content,
+        `${filePath} uses invalid jq operator \`|| []\` which compile-fails and can make leak checks fail open; use \`// []\``,
+      ).not.toMatch(/\|\|\s*\[\s*\]/);
+    }
+  });
+
+  it('grants and verifies roles/browser in both deploy workflows and bootstrap scripts', () => {
+    const required = [
+      '../../.github/workflows/firebase-deploy.yml',
+      '../../.github/workflows/firebase-deploy-staging.yml',
+      '../../scripts/e2e-bootstrap-release.sh',
+      '../../scripts/e2e-bootstrap-staging.sh',
+    ];
+    for (const key of required) {
+      expect(allFiles[key], `missing expected file ${key}`).toBeDefined();
+      expect(allFiles[key], `${key} must include roles/browser`).toContain('roles/browser');
+    }
+  });
+});

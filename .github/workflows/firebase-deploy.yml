@@ -198,7 +198,7 @@ jobs:
 
           # EVERY allowlisted role must actually be present (audit round 15):
           # a failed bootstrap grant must never read as verified.
-          E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin'
+          E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/compute.admin'
           for role in $E2E_ALLOWED; do
             echo "$POLICY" | jq -e --arg e2e "serviceAccount:${E2E_SA_ADDR}" --arg role "$role" \
               '(.bindings[]? | select(.role == $role and ((.members // []) | any(. == $e2e)))) != null' >/dev/null || {

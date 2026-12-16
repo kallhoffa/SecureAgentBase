@@ -36,7 +36,7 @@ E2E_SA="e2e-test-runner@${PROJECT}.iam.gserviceaccount.com"
 # Intentional single-identity loop (Option C allowlist)
 # shellcheck disable=SC2066
 for sa in "$E2E_SA"; do
-  # cloudresourcemanager.projectViewer: lets the wizard's getProjectNumber()
+  # browser: lets the wizard's getProjectNumber()
   # resolve the default compute SA (projectNumber-compute@...), which is
   # the identity the e2e VM runs as and MUST be granted SM secretAccessor
   # at write time or the VM can never fetch github-pat/discord-bot-token.
@@ -58,10 +58,10 @@ for sa in "$E2E_SA"; do
   # the runtime no longer holds poolAdmin, TokenCreator, or
   # project-wide serviceAccountUser (the attach permission is
   # SA-scoped, pre-provisioned on secureagent-runtime).
-  for role in roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin; do
+  for role in roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/compute.admin; do
     gcloud projects add-iam-policy-binding "$PROJECT" \
       --member="serviceAccount:${sa}" \
-      --role="${role}" 2>/dev/null || true
+      --role="${role}" --quiet >/dev/null
   done
 done
 # Pre-provision EVERY runtime-needed binding through THIS trusted
@@ -469,7 +469,7 @@ done
 # identity (its allowlist is enforced below).
 # Dynamic off-allowlist strip (round 19 review): ANY stale role
 # outside E2E_ALLOWED is revoked automatically, not a fixed list.
-E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin'
+E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/compute.admin'
 for role in $(gcloud projects get-iam-policy "$PROJECT" --format=json 2>/dev/null \
     | jq -r --arg e2e "${E2E_SA_ADDR}" --arg allowed "$E2E_ALLOWED" '
         ($allowed | split(" ")) as $ok
@@ -484,7 +484,7 @@ done
 # (legacy TokenCreator impersonation) and from secureagent-runtime.
 for sa_email in "$E2E_SA_ADDR" "secureagent-runtime@${PROJECT}.iam.gserviceaccount.com"; do
   for member_role in $(gcloud iam service-accounts get-iam-policy "$sa_email" --project "$PROJECT" --format=json 2>/dev/null \
-      | jq -r --arg deploy "$DEPLOY_SA" '.bindings[]? | select((.members || []) | any(. == "serviceAccount:" + $deploy)) | .role'); do
+      | jq -r --arg deploy "$DEPLOY_SA" '.bindings[]? | select((.members // []) | any(. == "serviceAccount:" + $deploy)) | .role'); do
     gcloud iam service-accounts remove-iam-policy-binding "$sa_email" \
       --member="serviceAccount:${DEPLOY_SA}" --role="${member_role}" \
       --project "$PROJECT" >/dev/null 2>&1 || true
@@ -506,7 +506,7 @@ fi
 # editor, securityAdmin, key admin, custom roles, ...) fails the
 # job. The staging deploy SA must hold NOTHING (any role is a
 # leak of the identity split).
-E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/cloudresourcemanager.projectViewer roles/compute.admin'
+E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/compute.admin'
 LEAK=$(echo "$POLICY" | jq -r \
   --arg deploy "$DEPLOY_SA" --arg proj "$PROJECT" --arg allowed "$E2E_ALLOWED" '
   ($allowed | split(" ")) as $ok
@@ -537,7 +537,7 @@ for sa_email in "$E2E_SA_ADDR" "secureagent-runtime@${PROJECT}.iam.gserviceaccou
     exit 1
   fi
   if echo "$SAPOL" | jq -e --arg deploy "$DEPLOY_SA" \
-    '(.bindings[]? | select((.members || []) | any(. == "serviceAccount:" + $deploy))) != null' >/dev/null; then
+    '(.bindings[]? | select((.members // []) | any(. == "serviceAccount:" + $deploy))) != null' >/dev/null; then
     echo "::error::the staging deploy SA still holds an SA-level binding on $sa_email."
     exit 1
   fi
