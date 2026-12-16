@@ -501,8 +501,9 @@ describe('firestore.rules', () => {
       // Seed the admin doc OUTSIDE the rules (admins writes are denied to
       // everyone, including the admin-to-be) — exactly how production
       // grants must be made, from the console/server.
-      const adminDb = testEnv.withSecurityRulesDisabled().firestore();
-      await adminDb.collection('admins').doc(UID_ALICE).set({ role: 'admin' });
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().collection('admins').doc(UID_ALICE).set({ role: 'admin' });
+      });
       await assertSucceeds(
         getDb(UID_ALICE).collection('featureFlags').doc('test-flag').set({ enabled: true })
       );
