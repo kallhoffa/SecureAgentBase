@@ -120,6 +120,7 @@ rules:
     paths:
       include:
         - "cli/src/**"
+        - "scripts/e2e-bootstrap-*.sh"
         - "src/**"
         - ".github/workflows/**"
         - "functions/**"
@@ -201,6 +202,7 @@ rules:
     paths:
       include:
         - ".github/workflows/**"
+        - "scripts/e2e-bootstrap-*.sh"
     message: >-
       An e2e/runtime grant loop hands out an IAM-admin or trust-editing role
       (securityAdmin / projectIamAdmin / serviceAccountAdmin / roleAdmin /
@@ -222,6 +224,7 @@ rules:
     paths:
       include:
         - ".github/workflows/**"
+        - "scripts/e2e-bootstrap-*.sh"
     message: >-
       A workflow binds a literal IAM-admin or trust-editing role
       (multiline form). Runtime/e2e identities get read-only
