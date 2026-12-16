@@ -125,6 +125,9 @@ export const generateShortLivedToken = async (userToken: string, saEmail: string
 const awaitOperation = async (token: string, operationName: string, log?: (msg: string) => void) => {
   for (let i = 0; i < 30; i++) {
     const op = await gcpApiFetch(`https://iam.googleapis.com/v1/${operationName}`, token);
+    if (op.error) {
+      throw new Error(`IAM operation failed: ${op.error.message || JSON.stringify(op.error)}`);
+    }
     if (op.done) return op.response;
     log?.(`Waiting for operation ${operationName}...`);
     await new Promise(r => setTimeout(r, 2000));
@@ -135,6 +138,20 @@ const awaitOperation = async (token: string, operationName: string, log?: (msg: 
 export const createWorkloadIdentityPool = async (token: string, gcpProjectId: string, poolId: string, log: (msg: string) => void) => {
   log('Creating workload identity pool...');
   const poolFullName = `projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}`;
+  // GET-before-POST (Edit 3.2): a pre-provisioned pool must succeed with
+  // READ-ONLY permissions — the old POST-then-recover path needed create.
+  try {
+    const existing = await gcpApiFetch(
+      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}`,
+      token
+    );
+    if (existing?.name) {
+      log('Workload identity pool already exists — no write needed.');
+      return existing.name;
+    }
+  } catch {
+    // 404 = absent; create below.
+  }
   try {
     const pool = await gcpApiFetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools?workloadIdentityPoolId=${poolId}`,
@@ -176,10 +193,91 @@ const assertValidRepoName = (repoFullName: string) => {
   }
 };
 
+const EXPECTED_GITHUB_ISSUER = 'https://token.actions.githubusercontent.com';
+const EXPECTED_GITHUB_MAPPING: Record<string, string> = {
+  'google.subject': 'assertion.sub',
+  'attribute.actor': 'assertion.actor',
+  'attribute.repository': 'assertion.repository',
+  'attribute.ref': 'assertion.ref',
+};
+
+const isExpectedGitHubProvider = (provider: any, expectedCondition: string): boolean => {
+  if (!provider || typeof provider !== 'object') return false;
+  if (provider.state !== 'ACTIVE') return false;
+  if (provider.disabled === true) return false;
+  if (provider.aws) return false;
+  if (provider.oidc?.issuerUri !== EXPECTED_GITHUB_ISSUER) return false;
+  if (provider.oidc?.jwksJson) return false;
+  if (provider.attributeCondition !== expectedCondition) return false;
+  const mapping = provider.attributeMapping;
+  if (!mapping || typeof mapping !== 'object') return false;
+  const expectedKeys = Object.keys(EXPECTED_GITHUB_MAPPING);
+  const actualKeys = Object.keys(mapping);
+  if (actualKeys.length !== expectedKeys.length) return false;
+  return expectedKeys.every((k) => mapping[k] === EXPECTED_GITHUB_MAPPING[k]);
+};
+
 export const createWorkloadIdentityProvider = async (token: string, gcpProjectId: string, poolId: string, providerId: string, repoFullName: string, log: (msg: string) => void) => {
   assertValidRepoName(repoFullName);
   log('Creating workload identity provider for GitHub...');
   const providerFullName = `projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
+  const providerUrl = `https://iam.googleapis.com/v1/${providerFullName}`;
+  const expectedCondition = `assertion.repository == '${repoFullName}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`;
+
+  const repairProvider = async () => {
+    log('Provider drifted — repairing enabled state, issuer, attribute mapping, and condition...');
+    const op = await gcpApiFetch(
+      `${providerUrl}?updateMask=disabled,attributeMapping,attributeCondition,oidc`,
+      token,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          disabled: false,
+          attributeMapping: EXPECTED_GITHUB_MAPPING,
+          attributeCondition: expectedCondition,
+          oidc: { issuerUri: EXPECTED_GITHUB_ISSUER }
+        })
+      }
+    );
+    if (op?.name?.includes('/operations/')) {
+      log('Provider update is async, waiting for completion...');
+      await awaitOperation(token, op.name, log);
+    }
+  };
+
+  const verifyProvider = async () => {
+    const verified = await gcpApiFetch(providerUrl, token);
+    if (!isExpectedGitHubProvider(verified, expectedCondition)) {
+      throw new Error(
+        `WIF provider ${providerId} failed verification (state, enabled, issuer, mapping, or condition drifted) — refusing to bind deploy SAs.`
+      );
+    }
+    return verified.name || providerFullName;
+  };
+
+  // GET-first (audit round 21): short-circuit with zero writes only when the
+  // COMPLETE live config matches (ACTIVE, enabled, GitHub issuer, no custom
+  // JWKS/AWS, exact mapping, and exact ref-restricted condition). On drift,
+  // repair all fields and post-verify, failing closed if drift remains.
+  let exists = false;
+  try {
+    const existing = await gcpApiFetch(providerUrl, token);
+    if (existing) {
+      exists = true;
+      if (isExpectedGitHubProvider(existing, expectedCondition)) {
+        log('Provider already exists with verified GitHub OIDC config — no write needed.');
+        return existing.name || providerFullName;
+      }
+    }
+  } catch (e: any) {
+    if (!/404|NOT_FOUND/i.test(e?.message || '')) throw e;
+  }
+
+  if (exists) {
+    await repairProvider();
+    return await verifyProvider();
+  }
+
   try {
     const provider = await gcpApiFetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers?workloadIdentityPoolProviderId=${providerId}`,
@@ -190,49 +288,47 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
           displayName: 'GitHub Actions',
           description: 'OIDC provider for GitHub Actions',
           disabled: false,
-          attributeMapping: {
-            'google.subject': 'assertion.sub',
-            'attribute.actor': 'assertion.actor',
-            'attribute.repository': 'assertion.repository',
-            'attribute.ref': 'assertion.ref'
-          },
-          attributeCondition: `assertion.repository == '${repoFullName}'`,
+          attributeMapping: EXPECTED_GITHUB_MAPPING,
+          attributeCondition: expectedCondition,
           oidc: {
-            issuerUri: 'https://token.actions.githubusercontent.com'
+            issuerUri: EXPECTED_GITHUB_ISSUER
           }
         })
       }
     );
-    if (provider.name?.includes('/operations/')) {
+    if (provider?.name?.includes('/operations/')) {
       log('Provider creation is async, waiting for completion...');
-      const result = await awaitOperation(token, provider.name, log);
-      return result?.name || providerFullName;
+      await awaitOperation(token, provider.name, log);
     }
-    return provider.name || providerFullName;
-  } catch (e) {
-    // Provider already exists — PATCH its attributeCondition to match the
-    // current repo name (may differ if a UUID suffix was appended)
-    log('Provider already exists, updating attribute condition...');
-    await gcpApiFetch(
-      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}?updateMask=attributeCondition`,
-      token,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          attributeCondition: `assertion.repository == '${repoFullName}'`
-        })
-      }
-    );
-    const existing = await gcpApiFetch(
-      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`,
-      token
-    );
-    return existing.name || providerFullName;
+    return await verifyProvider();
+  } catch (e: any) {
+    if (!/409|ALREADY_EXISTS/i.test(e?.message || '')) throw e;
+    const existing = await gcpApiFetch(providerUrl, token);
+    if (isExpectedGitHubProvider(existing, expectedCondition)) {
+      log('Provider already exists with verified GitHub OIDC config — no write needed.');
+      return existing.name || providerFullName;
+    }
+    await repairProvider();
+    return await verifyProvider();
   }
 };
 
 export const createDeployServiceAccount = async (token: string, gcpProjectId: string, accountId: string, displayName: string, log: (msg: string) => void) => {
   log(`Creating service account: ${displayName}...`);
+  // GET-before-POST (Option C review): pre-provisioned deploy SAs must
+  // succeed with read-only permissions.
+  try {
+    const existing = await gcpApiFetch(
+      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${accountId}@${gcpProjectId}.iam.gserviceaccount.com`,
+      token
+    );
+    if (existing?.email) {
+      log(`Service account already exists: ${existing.email}`);
+      return existing.email;
+    }
+  } catch {
+    // 404 = absent; create below.
+  }
   try {
     const sa = await gcpApiFetch(
       `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts`,
@@ -285,38 +381,47 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
       );
 
       const bindings = policy.bindings || [];
-      const existingFirebaseAdmin = bindings.find(b => b.role === 'roles/firebase.admin');
-      const existingDatastoreOwner = bindings.find(b => b.role === 'roles/datastore.owner');
-      const existingServiceUsageConsumer = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageConsumer');
-      const existingServiceUsageAdmin = bindings.find(b => b.role === 'roles/serviceusage.serviceUsageAdmin');
-
-      if (!existingFirebaseAdmin || !existingFirebaseAdmin.members.includes(`serviceAccount:${saEmail}`)) {
-        if (!existingFirebaseAdmin) {
-          bindings.push({ role: 'roles/firebase.admin', members: [`serviceAccount:${saEmail}`] });
-        } else {
-          existingFirebaseAdmin.members.push(`serviceAccount:${saEmail}`);
+      const MEMBER = `serviceAccount:${saEmail}`;
+      const NEEDED_ROLES = [
+        'roles/firebase.admin',
+        'roles/datastore.owner',
+        'roles/serviceusage.serviceUsageConsumer',
+        'roles/serviceusage.serviceUsageAdmin',
+      ];
+      // Conditional-binding semantics (audit round 20): only an unconditional
+      // binding satisfies the role (short-circuiting writes under Option C).
+      // Conditional-only membership or conditional-only role policies fail
+      // closed; mixed policies append only to the existing unconditional binding.
+      let needsWrite = false;
+      for (const neededRole of NEEDED_ROLES) {
+        const roleBindings = bindings.filter((b: any) => b.role === neededRole);
+        const unconditional = roleBindings.find((b: any) => !b.condition);
+        if (unconditional && (unconditional.members || []).includes(MEMBER)) {
+          continue;
         }
+        if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(MEMBER))) {
+          throw new Error(
+            `Refusing to assume or upgrade ${neededRole} for ${MEMBER}: member is only bound via a CONDITIONAL ` +
+            'binding whose CEL condition cannot be verified here.'
+          );
+        }
+        if (!unconditional && roleBindings.some((b: any) => b.condition)) {
+          throw new Error(
+            `Refusing to grant ${neededRole}: only CONDITIONAL bindings exist for it — ` +
+            'granting unconditionally would bypass their conditions.'
+          );
+        }
+        if (!unconditional) {
+          bindings.push({ role: neededRole, members: [MEMBER] });
+        } else {
+          unconditional.members = unconditional.members || [];
+          unconditional.members.push(MEMBER);
+        }
+        needsWrite = true;
       }
-      if (!existingDatastoreOwner || !existingDatastoreOwner.members.includes(`serviceAccount:${saEmail}`)) {
-        if (!existingDatastoreOwner) {
-          bindings.push({ role: 'roles/datastore.owner', members: [`serviceAccount:${saEmail}`] });
-        } else {
-          existingDatastoreOwner.members.push(`serviceAccount:${saEmail}`);
-        }
-      }
-      if (!existingServiceUsageConsumer || !existingServiceUsageConsumer.members.includes(`serviceAccount:${saEmail}`)) {
-        if (!existingServiceUsageConsumer) {
-          bindings.push({ role: 'roles/serviceusage.serviceUsageConsumer', members: [`serviceAccount:${saEmail}`] });
-        } else {
-          existingServiceUsageConsumer.members.push(`serviceAccount:${saEmail}`);
-        }
-      }
-      if (!existingServiceUsageAdmin || !existingServiceUsageAdmin.members.includes(`serviceAccount:${saEmail}`)) {
-        if (!existingServiceUsageAdmin) {
-          bindings.push({ role: 'roles/serviceusage.serviceUsageAdmin', members: [`serviceAccount:${saEmail}`] });
-        } else {
-          existingServiceUsageAdmin.members.push(`serviceAccount:${saEmail}`);
-        }
+      if (!needsWrite) {
+        log(`Firebase deploy roles already bound for ${saEmail} — no write needed.`);
+        return;
       }
 
       await gcpApiFetch(
@@ -329,6 +434,7 @@ export const grantFirebaseRoles = async (token: string, firebaseProjectId: strin
       );
       return;
     } catch (e) {
+      if (/Refusing to/.test(e?.message || '')) throw e;
       if (e.message?.includes('does not exist') && attempt < 5) {
         log(`SA not ready yet (attempt ${attempt + 1}), waiting...`);
         await new Promise(r => setTimeout(r, 5000));
@@ -383,7 +489,7 @@ export const smEnsureSecret = async (token: string, projectId: string, secretId:
           await new Promise(r => setTimeout(r, 5000));
           continue;
         }
-        throw new Error(`Secret Manager API is not active for project ${projectId}: ${e.message}`);
+        throw new Error(`Secret Manager API is not active for project ${projectId}: ${e.message}`, { cause: e });
       }
       // 409 ALREADY_EXISTS — fetch the existing secret instead.
       if (!e.message?.includes('409')) throw e;
@@ -517,13 +623,33 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
         { method: 'POST', body: JSON.stringify({ options: { requestedPolicyVersion: 3 } }) }
       );
       const bindings = policy.bindings || [];
-      const existing = bindings.find(b => b.role === 'roles/iam.workloadIdentityUser');
-      if (!existing || !existing.members.includes(member)) {
-        if (!existing) {
-          bindings.push({ role: 'roles/iam.workloadIdentityUser', members: [member] });
-        } else {
-          existing.members.push(member);
-        }
+      // Conditional-binding semantics (audit round 20): only an unconditional
+      // binding guarantees the WIF member applies to this repository/ref;
+      // conditional-only membership or conditional-only policies fail closed,
+      // and mixed policies append only to the unconditional binding.
+      const roleBindings = bindings.filter((b: any) => b.role === 'roles/iam.workloadIdentityUser');
+      const unconditionalBinding = roleBindings.find((b: any) => !b.condition);
+      if (unconditionalBinding && (unconditionalBinding.members || []).includes(member)) {
+        log(`Pool access already bound for ${repoFullName} — no write needed.`);
+        return;
+      }
+      if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(member))) {
+        throw new Error(
+          'Refusing to assume or upgrade roles/iam.workloadIdentityUser: the WIF member is only bound via a CONDITIONAL ' +
+          'binding whose CEL condition cannot be verified for this repository/ref.'
+        );
+      }
+      if (!unconditionalBinding && roleBindings.some((b: any) => b.condition)) {
+        throw new Error(
+          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
+          'for it — granting unconditionally would bypass their restrictions.'
+        );
+      }
+      if (!unconditionalBinding) {
+        bindings.push({ role: 'roles/iam.workloadIdentityUser', members: [member] });
+      } else {
+        unconditionalBinding.members = unconditionalBinding.members || [];
+        unconditionalBinding.members.push(member);
       }
       await gcpApiFetch(
         `https://iam.googleapis.com/v1/projects/${gcpProjectId}/serviceAccounts/${saEmail}:setIamPolicy`,
@@ -547,10 +673,11 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
       // including the firebase.admin / datastore.owner roles granted earlier
       // in the wizard. Any non-pool error now fails cleanly; pool propagation
       // errors keep retrying above.
+      if (/Refusing to/.test(e?.message || '')) throw e;
       if (isPoolError) {
-        throw new Error('Workload Identity Pool did not propagate after retries. Please wait a minute and try again.');
+        throw new Error('Workload Identity Pool did not propagate after retries. Please wait a minute and try again.', { cause: e });
       }
-      throw new Error(`setIamPolicy failed for ${saEmail}: ${e.message}. No fallback applied — existing bindings preserved.`);
+      throw new Error(`setIamPolicy failed for ${saEmail}: ${e.message}. No fallback applied — existing bindings preserved.`, { cause: e });
     }
   }
 };

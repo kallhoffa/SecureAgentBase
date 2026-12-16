@@ -1,5 +1,5 @@
 import type { AuthClient } from './auth.js';
-import { gcpFetch, createServiceAccount, grantRole } from './gcp.js';
+import { gcpFetch, createServiceAccount, grantRole, getProject } from './gcp.js';
 
 export async function githubFetch(
   pat: string,
@@ -80,6 +80,43 @@ export async function setGitHubVariable(
   }
 }
 
+const EXPECTED_GITHUB_ISSUER = 'https://token.actions.githubusercontent.com';
+const EXPECTED_GITHUB_MAPPING: Record<string, string> = {
+  'google.subject': 'assertion.sub',
+  'attribute.actor': 'assertion.actor',
+  'attribute.repository': 'assertion.repository',
+  'attribute.ref': 'assertion.ref',
+};
+
+const isExpectedGitHubProvider = (provider: any, expectedCondition: string): boolean => {
+  if (!provider || typeof provider !== 'object') return false;
+  if (provider.state !== 'ACTIVE') return false;
+  if (provider.disabled === true) return false;
+  if (provider.aws) return false;
+  if (provider.oidc?.issuerUri !== EXPECTED_GITHUB_ISSUER) return false;
+  if (provider.oidc?.jwksJson) return false;
+  if (provider.attributeCondition !== expectedCondition) return false;
+  const mapping = provider.attributeMapping;
+  if (!mapping || typeof mapping !== 'object') return false;
+  const expectedKeys = Object.keys(EXPECTED_GITHUB_MAPPING);
+  const actualKeys = Object.keys(mapping);
+  if (actualKeys.length !== expectedKeys.length) return false;
+  return expectedKeys.every((k) => mapping[k] === EXPECTED_GITHUB_MAPPING[k]);
+};
+
+const awaitIamOperation = async (auth: AuthClient, op: any): Promise<any> => {
+  if (!op?.name?.includes('/operations/')) return op;
+  for (let i = 0; i < 30; i++) {
+    const polled = await gcpFetch(auth, `https://iam.googleapis.com/v1/${op.name}`);
+    if (polled.error) {
+      throw new Error(`IAM operation failed: ${polled.error.message || JSON.stringify(polled.error)}`);
+    }
+    if (polled.done) return polled.response || polled;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error(`IAM operation ${op.name} did not complete within 60s`);
+};
+
 // GitHub repo identifiers are interpolated into IAM policy CEL conditions
 // and principalSet URLs — validate strictly before they reach either
 // (mirrors src/framework/infra-setup/api.ts, invariant §7).
@@ -106,7 +143,19 @@ export async function setupOidc(
   const poolId = 'firebase-deploy-pool';
   const providerId = 'github-provider';
   const poolName = `projects/${projectId}/locations/global/workloadIdentityPools/${poolId}`;
-  const providerName = `projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
+  // Canonical pool resource via GET (Option C review): the returned name
+  // carries the NUMERIC project number, which principalSet:// references
+  // require — string project IDs in principalSet are INVALID_ARGUMENT.
+  let canonicalPoolName = poolName;
+  try {
+    const pool = await gcpFetch(
+      auth,
+      `https://iam.googleapis.com/v1/${poolName}`
+    );
+    if (pool?.name) canonicalPoolName = pool.name;
+  } catch {
+    // 403/404: fall back to the constructed name (fresh project path).
+  }
 
   // Create WIF pool (handle 409 already exists, 403 permission denied if pool exists from prior run)
   try {
@@ -117,33 +166,102 @@ export async function setupOidc(
   } catch (e: any) {
     if (!e.message?.includes('409') && !e.message?.includes('ALREADY_EXISTS') && !e.message?.includes('PERMISSION_DENIED')) throw e;
   }
-
-  // Create WIF provider
-  try {
-    await gcpFetch(auth, `https://iam.googleapis.com/v1/projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers?workloadIdentityPoolProviderId=${providerId}`, {
-      method: 'POST',
-      body: {
-        displayName: 'GitHub Actions',
-        attributeMapping: {
-          'google.subject': 'assertion.sub',
-          'attribute.actor': 'assertion.actor',
-          'attribute.repository': 'assertion.repository',
-          'attribute.ref': 'assertion.ref',
-        },
-        attributeCondition: `assertion.repository == '${repoFullName}'`,
-        oidc: { issuerUri: 'https://token.actions.githubusercontent.com' },
-      },
-    });
-  } catch (e: any) {
-    if (!e.message?.includes('409') && !e.message?.includes('ALREADY_EXISTS') && !e.message?.includes('PERMISSION_DENIED')) throw e;
-    // Update attribute condition if provider exists
+  // Fresh-project path: the pre-create GET 404'd, so canonicalPoolName may
+  // still carry the string project ID. Re-read the created pool; if that is
+  // still unavailable, resolve the numeric project number via CRM and
+  // rebuild the resource name — principalSet:// requires the NUMBER
+  // (string IDs are INVALID_ARGUMENT).
+  if (canonicalPoolName === poolName) {
     try {
-      await gcpFetch(auth, `https://iam.googleapis.com/v1/projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}?updateMask=attributeCondition`, {
-        method: 'PATCH',
-        body: { attributeCondition: `assertion.repository == '${repoFullName}'` },
-      });
+      const pool = await gcpFetch(auth, `https://iam.googleapis.com/v1/${poolName}`);
+      if (pool?.name) canonicalPoolName = pool.name;
     } catch {
-      // May not have permission to update either — that's fine
+      // fall through to the project-number fallback
+    }
+  }
+  if (canonicalPoolName === poolName) {
+    const project = await getProject(auth, projectId);
+    const projectNumber = project?.projectNumber ? String(project.projectNumber) : '';
+    if (projectNumber) {
+      canonicalPoolName = `projects/${projectNumber}/locations/global/workloadIdentityPools/${poolId}`;
+    }
+  }
+
+  // Create/verify WIF provider — GET-first (audit round 21): verify the FULL
+  // provider config (ACTIVE, enabled, GitHub issuer, no custom JWKS/AWS,
+  // exact attribute mappings, and ref-restricted CEL condition). Short-circuit
+  // with zero writes only when the complete config matches; on drift, repair
+  // all fields and post-verify, failing closed if drift remains or repair fails.
+  const expectedCondition = `assertion.repository == '${repoFullName}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`;
+  const providerUrl = `https://iam.googleapis.com/v1/projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
+  const repairProvider = async () => {
+    const op = await gcpFetch(
+      auth,
+      `${providerUrl}?updateMask=disabled,attributeMapping,attributeCondition,oidc`,
+      {
+        method: 'PATCH',
+        body: {
+          disabled: false,
+          attributeMapping: EXPECTED_GITHUB_MAPPING,
+          attributeCondition: expectedCondition,
+          oidc: { issuerUri: EXPECTED_GITHUB_ISSUER },
+        },
+      }
+    );
+    await awaitIamOperation(auth, op);
+  };
+  const verifyProvider = async () => {
+    const verified = await gcpFetch(auth, providerUrl);
+    if (!isExpectedGitHubProvider(verified, expectedCondition)) {
+      throw new Error(
+        `WIF provider ${providerId} failed verification (state, enabled, issuer, mapping, or condition drifted) — refusing to bind deploy SAs.`
+      );
+    }
+  };
+
+  let providerExists = false;
+  let providerReady = false;
+  try {
+    const existing = await gcpFetch(auth, providerUrl);
+    if (existing) {
+      providerExists = true;
+      if (isExpectedGitHubProvider(existing, expectedCondition)) {
+        providerReady = true; // Verified complete config — skip POST/PATCH.
+      }
+    }
+  } catch (e: any) {
+    if (!/404|NOT_FOUND/i.test(e?.message || '')) throw e;
+  }
+  if (!providerReady) {
+    if (providerExists) {
+      await repairProvider();
+      await verifyProvider();
+    } else {
+      try {
+        const op = await gcpFetch(
+          auth,
+          `https://iam.googleapis.com/v1/projects/${projectId}/locations/global/workloadIdentityPools/${poolId}/providers?workloadIdentityPoolProviderId=${providerId}`,
+          {
+            method: 'POST',
+            body: {
+              displayName: 'GitHub Actions',
+              disabled: false,
+              attributeMapping: EXPECTED_GITHUB_MAPPING,
+              attributeCondition: expectedCondition,
+              oidc: { issuerUri: EXPECTED_GITHUB_ISSUER },
+            },
+          }
+        );
+        await awaitIamOperation(auth, op);
+        await verifyProvider();
+      } catch (e: any) {
+        if (!/409|ALREADY_EXISTS/i.test(e?.message || '')) throw e;
+        const existing = await gcpFetch(auth, providerUrl);
+        if (!isExpectedGitHubProvider(existing, expectedCondition)) {
+          await repairProvider();
+          await verifyProvider();
+        }
+      }
     }
   }
 
@@ -168,7 +286,7 @@ export async function setupOidc(
     // Grant pool impersonation (best-effort). Policy version 3 on both read
     // and write so conditional bindings survive the round-trip instead of
     // being silently stripped.
-    const poolMember = `principalSet://iam.googleapis.com/${poolName}/attribute.repository/${repoFullName}`;
+    const poolMember = `principalSet://iam.googleapis.com/${canonicalPoolName}/attribute.repository/${repoFullName}`;
     try {
       const saUrl = `projects/${projectId}/serviceAccounts/${saEmail}`;
       const policyUrl = `https://iam.googleapis.com/v1/${saUrl}:getIamPolicy`;
@@ -178,21 +296,44 @@ export async function setupOidc(
       });
 
       const bindings = policy.bindings || [];
-      const existing = bindings.find((b: any) => b.role === 'roles/iam.workloadIdentityUser');
-      if (!existing) {
+      // Conditional-binding semantics (audit round 20): only an unconditional
+      // binding guarantees the poolMember works for this repo's ref-restricted
+      // provider; conditional-only membership fails closed instead of skipping
+      // or silently upgrading, and mixed policies update only the unconditional
+      // binding.
+      const roleBindings = bindings.filter((b: any) => b.role === 'roles/iam.workloadIdentityUser');
+      const unconditionalBinding = roleBindings.find((b: any) => !b.condition);
+      if (unconditionalBinding && (unconditionalBinding.members || []).includes(poolMember)) {
+        continue;
+      }
+      if (roleBindings.some((b: any) => b.condition && (b.members || []).includes(poolMember))) {
+        throw new Error(
+          'Refusing to assume or upgrade roles/iam.workloadIdentityUser: the WIF member is only bound via a CONDITIONAL ' +
+          'binding whose CEL condition cannot be verified for this repository/ref.'
+        );
+      }
+      if (!unconditionalBinding && roleBindings.some((b: any) => b.condition)) {
+        throw new Error(
+          'Refusing to grant roles/iam.workloadIdentityUser: the SA has only CONDITIONAL bindings ' +
+          'for it — granting unconditionally would bypass their restrictions.'
+        );
+      }
+      if (!unconditionalBinding) {
         bindings.push({ role: 'roles/iam.workloadIdentityUser', members: [poolMember] });
-      } else if (!existing.members.includes(poolMember)) {
-        existing.members.push(poolMember);
+      } else {
+        unconditionalBinding.members = unconditionalBinding.members || [];
+        unconditionalBinding.members.push(poolMember);
       }
 
       await gcpFetch(auth, `https://iam.googleapis.com/v1/${saUrl}:setIamPolicy`, {
         method: 'POST',
         body: { policy: { bindings, etag: policy.etag, version: 3 } },
       });
-    } catch {
+    } catch (e: any) {
+      if (/Refusing to/.test(e?.message || '')) throw e;
       // May already be set or may lack permission — that's fine
     }
   }
 
-  return { wifPoolName: poolName, wifProviderName: providerName, saStagingEmail, saProductionEmail };
+  return { wifPoolName: canonicalPoolName, wifProviderName: `${canonicalPoolName}/providers/${providerId}`, saStagingEmail, saProductionEmail };
 }

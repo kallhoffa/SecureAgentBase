@@ -10,9 +10,14 @@ on:
       - '.github/workflows/update-bundle.yml'
       - 'bundle-lock/**'
 
+# Least privilege (round 19 review).
+permissions: {}
+
 jobs:
   build-and-sign:
     if: github.repository == 'kallhoffa/SecureAgentBase'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     # Every bundle input is pinned to an exact version AND an exact SHA256.
     # Nothing here downloads a script and pipes it into a shell, and no

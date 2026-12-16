@@ -55,7 +55,7 @@ npm run test -- --filter "test-name-pattern"
 Firestore rules tests need the emulator and are **not** part of `test:ci`:
 
 ```bash
-npm install @firebase/rules-unit-testing@5.0.1 --legacy-peer-deps
+npm ci --prefix scripts/ci-tools   # installs @firebase/rules-unit-testing@3.0.4 (pinned lockfile)
 npm run test:rules
 ```
 

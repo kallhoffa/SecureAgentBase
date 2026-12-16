@@ -18,7 +18,9 @@ Method rules:
 
 - **Read whole files, not just hunks.** For any diff touching
   `cli/src/`, `src/framework/infra-setup/`, `src/index.tsx`,
-  `firestore.rules`, or `shared/startup-script.sh`, open and read the
+  `src/infra-setup.tsx` (the 5000-line wizard: hunks hide the callers),
+  `firestore.rules`, `storage.rules`, `functions/` (budget-killswitch),
+  `.github/workflows/`, or `shared/startup-script.sh`, open and read the
   FULL file — the dangerous caller often sits untouched a hundred lines
   from the hunk (this is how a stale binding outlived the fix that
   should have replaced it).
@@ -40,7 +42,8 @@ Output ONLY the following structure:
 
 - One line per finding: `[SEVERITY | CONFIDENCE]` (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`),
   file path, a concrete exploit scenario, and the exact fix.
-- End your response on its own final line with exactly one of:
+- End your response on its very last line with exact plain text — no markdown
+  bolding, no backticks, and no trailing summary or bullets after the verdict:
   `VERDICT: PASS`
   `VERDICT: FAIL`
 
