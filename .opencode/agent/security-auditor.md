@@ -42,7 +42,8 @@ Output ONLY the following structure:
 
 - One line per finding: `[SEVERITY | CONFIDENCE]` (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`),
   file path, a concrete exploit scenario, and the exact fix.
-- End your response on its own final line with exactly one of:
+- End your response on its very last line with exact plain text — no markdown
+  bolding, no backticks, and no trailing summary or bullets after the verdict:
   `VERDICT: PASS`
   `VERDICT: FAIL`
 
