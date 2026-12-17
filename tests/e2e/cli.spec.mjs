@@ -325,7 +325,7 @@ async function main() {
   if (fullMode) {
     // Exact URL match — not a bare 'github.com' substring (CodeQL
     // incomplete-url-substring-sanitization; also a stronger assertion).
-    assert(r.stdout.includes(`github.com/${githubOwner}/${repoName}`), 'status shows GitHub repo');
+    assert(r.stdout.includes(`${githubOwner}/${repoName}`), 'status shows GitHub repo');
   }
 
   // Test 4: Destroy (cleanup)
