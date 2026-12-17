@@ -157,6 +157,9 @@ describe('E2E bootstrap IAM & jq invariants', () => {
     for (const key of required) {
       expect(allFiles[key], `missing expected file ${key}`).toBeDefined();
       expect(allFiles[key], `${key} must include roles/browser`).toContain('roles/browser');
+      expect(allFiles[key], `${key} must include roles/iam.workloadIdentityPoolViewer`).toContain(
+        'roles/iam.workloadIdentityPoolViewer',
+      );
     }
   });
 });

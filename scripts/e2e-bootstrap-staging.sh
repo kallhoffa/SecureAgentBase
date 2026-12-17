@@ -27,7 +27,7 @@ done
 # deploy SA holds NOTHING on the test project.
 E2E_SA="e2e-test-runner@${PROJECT}.iam.gserviceaccount.com"
 DEPLOY_SA="${GCP_SA_STAGING}"
-for role in roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/compute.admin; do
+for role in roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/iam.workloadIdentityPoolViewer roles/compute.admin; do
   gcloud projects add-iam-policy-binding "$PROJECT" \
     --member="serviceAccount:${E2E_SA}" \
     --role="${role}" --quiet >/dev/null
@@ -410,7 +410,7 @@ for role in $(gcloud projects get-iam-policy "$PROJECT" --format=json 2>/dev/nul
 done
 # Dynamic off-allowlist strip (round 19 review): ANY stale role
 # outside E2E_ALLOWED is revoked automatically, not a fixed list.
-E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/compute.admin'
+E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/iam.workloadIdentityPoolViewer roles/compute.admin'
 for role in $(gcloud projects get-iam-policy "$PROJECT" --format=json 2>/dev/null \
     | jq -r --arg e2e "${E2E_SA}" --arg allowed "$E2E_ALLOWED" '
         ($allowed | split(" ")) as $ok
@@ -439,7 +439,7 @@ if ! echo "$POLICY" | jq empty 2>/dev/null; then
   echo "::error::unparseable IAM policy — refusing to declare the identities clean."
   exit 1
 fi
-E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/compute.admin'
+E2E_ALLOWED='roles/iam.securityReviewer roles/firebase.viewer roles/serviceusage.serviceUsageAdmin roles/billing.projectManager roles/secretmanager.admin roles/browser roles/iam.workloadIdentityPoolViewer roles/compute.admin'
 LEAK=$(echo "$POLICY" | jq -r \
   --arg deploy "$DEPLOY_SA" --arg proj "$PROJECT" --arg allowed "$E2E_ALLOWED" '
   ($allowed | split(" ")) as $ok
