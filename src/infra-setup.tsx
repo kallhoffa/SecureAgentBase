@@ -16,6 +16,13 @@ import {
   fetchGoogleUserEmail
 } from './framework/infra-setup/api';
 import { stepErrorFor } from './framework/infra-setup/step-errors';
+import {
+  applyCreatedProject,
+  normalizeProjectOption,
+  reconcileProjectOptions,
+  unresolvedPinnedProjects,
+  upsertProjectOption,
+} from './framework/infra-setup/project-options';
 import { SCHEMAS } from './framework/infra-setup/schemas';
 import { StepHeader } from './framework/infra-setup/steps';
 import { useWizardProgress } from './framework/infra-setup/useWizardProgress';
@@ -138,6 +145,9 @@ const [loading, setLoading] = useState(true);
   const [gcpConnected, setGcpConnected] = useState(false);
   const [gcpProjectsLoading, setGcpProjectsLoading] = useState(false);
   const [gcpProjects, setGcpProjects] = useState([]);
+  // Locally created projects not yet returned by projects.list (GCP eventual
+  // consistency). Preserved across refreshes until the canonical entry shows.
+  const createdProjectsRef = useRef([]);
   const [gcpAccessToken, setGcpAccessToken] = useState(null);
   const [gcpTokenExpiry, setGcpTokenExpiry] = useState(0);
   const [apiNotEnabled, setApiNotEnabled] = useState(false);
@@ -2100,13 +2110,20 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       }
       
       const data = await response.json();
-      const projects = data.projects || [];
-      setGcpProjects(projects);
-      return projects;
+      const serverProjects = Array.isArray(data.projects) ? data.projects : [];
+      const pins = createdProjectsRef.current;
+      const merged = reconcileProjectOptions(serverProjects, pins);
+      // Release pins once the server list includes the project (server entry
+      // is canonical); unresolved ones stay pinned across further refreshes.
+      createdProjectsRef.current = unresolvedPinnedProjects(pins, serverProjects);
+      setGcpProjects(merged);
+      return merged;
     } catch (err) {
       console.error('Error fetching GCP projects:', err);
       setApiNotEnabled(true);
-      setGcpProjects([]);
+      // Never let a failed refresh evict the just-created project (or the
+      // existing options) from the selector.
+      setGcpProjects((prev) => reconcileProjectOptions(prev, createdProjectsRef.current));
     } finally {
       setGcpProjectsLoading(false);
     }
@@ -2242,7 +2259,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         const listData = await listResponse.json();
         const existingProject = listData.projects?.find(p => p.projectId === projectIdVal);
         if (existingProject) {
+          const normalized = normalizeProjectOption(existingProject, { projectId: projectIdVal, lifecycleState: 'ACTIVE' });
           setProjectId(projectIdVal);
+          setAutoGenProjectId(projectIdVal);
+          setGcpProjects((prev) => upsertProjectOption(prev, normalized));
           setBillingChecking(true);
           await checkBillingStatus();
           setBillingChecking(false);
@@ -2250,7 +2270,6 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           setNewProjectName('');
           // Refresh the project list and pre-select it in the auto-generation
           // dropdown so the just-created/reused project is immediately usable.
-          setAutoGenProjectId(projectIdVal);
           await fetchGcpProjects(gcpAccessToken);
           setCreatingProject(false);
           return;
@@ -2309,7 +2328,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       }
 
       const result = await response.json();
-      setProjectId(result.projectId || projectIdVal);
+      // projects.create returns an Operation LRO; its `.response` carries the
+      // Project resource (projectId, name, lifecycleState). Fall back to the
+      // requested ID/name when the shape differs.
+      let createdProject = normalizeProjectOption(result, {
+        projectId: projectIdVal,
+        name: newProjectName,
+        lifecycleState: 'ACTIVE',
+      }) || { projectId: projectIdVal, name: newProjectName, lifecycleState: 'ACTIVE' };
       
       for (let i = 0; i < 10; i++) {
         await new Promise(resolve => setTimeout(resolve, 2000));
@@ -2317,21 +2343,41 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           const checkRes = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectIdVal}`, {
             headers: { 'Authorization': `Bearer ${gcpAccessToken}` }
           });
-          if (checkRes.ok) break;
+          if (checkRes.ok) {
+            const projectResource = await checkRes.json().catch(() => null);
+            const fetched = normalizeProjectOption(projectResource, {
+              projectId: createdProject.projectId,
+              name: createdProject.name,
+              lifecycleState: 'ACTIVE',
+            });
+            if (fetched) createdProject = fetched;
+            break;
+          }
         } catch (e) {
           console.log('Waiting for project...');
         }
       }
+
+      // Show the new project immediately and pin it so an eventually-
+      // consistent projects.list refresh cannot evict it. Auto-select it in
+      // both the step-1 and step-3 selectors (they drive projectId).
+      const transition = applyCreatedProject({
+        projects: gcpProjects,
+        pinnedProjects: createdProjectsRef.current,
+        createdProject,
+      });
+      createdProjectsRef.current = transition.pinnedProjects;
+      setGcpProjects((prev) => upsertProjectOption(prev, createdProject));
+      setProjectId(transition.selectedProjectId);
+      setAutoGenProjectId(transition.selectedProjectId);
       
       setBillingChecking(true);
       await checkBillingStatus();
       setBillingChecking(false);
       expandNextStep(3);
       setNewProjectName('');
-      // Refresh the project list and pre-select the new project in the
-      // auto-generation dropdown (it is not in the list fetched at connect
-      // time, so without this the operator can't auto-gen against it).
-      setAutoGenProjectId(projectIdVal);
+      // Refresh the project list; reconcileProjectOptions merges this response
+      // with the pin (server entry wins once it includes the new project).
       await fetchGcpProjects(gcpAccessToken);
     } catch (err) {
       console.error('Error creating project:', err);
@@ -3888,15 +3934,28 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 <h3 className={`font-semibold text-sm mb-3 flex items-center gap-2 ${gcpConnected && godSaEmail ? 'text-green-700' : 'text-[#57534E]'}`}>
   {gcpConnected && godSaEmail && <Check size={16} className="text-green-600" />}
   1. Connect Google Cloud & Service Account
-  {gcpConnected && godSaEmail && (
-    <button
-      type="button"
-      onClick={handleConnectGoogle}
-      className="ml-auto text-[11px] font-medium text-[#0F766E] underline hover:text-[#0F766E]"
-      title="Refresh your Google Cloud access token"
-    >
-      Reconnect Google Cloud Account
-    </button>
+  {gcpConnected && (
+    <span className="ml-auto flex items-center gap-3">
+      <button
+        type="button"
+        onClick={() => fetchGcpProjects(gcpAccessToken)}
+        disabled={gcpProjectsLoading || !gcpAccessToken}
+        className="text-[11px] font-medium text-[#0F766E] underline hover:text-[#0F766E] disabled:opacity-50"
+        title="Reload projects from Google Cloud (for projects created in Cloud Console)"
+      >
+        {gcpProjectsLoading ? 'Refreshing…' : 'Refresh Projects'}
+      </button>
+      {godSaEmail && (
+        <button
+          type="button"
+          onClick={handleConnectGoogle}
+          className="text-[11px] font-medium text-[#0F766E] underline hover:text-[#0F766E]"
+          title="Refresh your Google Cloud access token"
+        >
+          Reconnect Google Cloud Account
+        </button>
+      )}
+    </span>
   )}
 </h3>
                   {!gcpConnected ? (
@@ -3951,6 +4010,15 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                                 <option key={p.projectId} value={p.projectId}>{p.name} ({p.projectId})</option>
                               ))}
                             </select>
+                            <button
+                              type="button"
+                              onClick={() => fetchGcpProjects(gcpAccessToken)}
+                              disabled={gcpProjectsLoading || !gcpAccessToken}
+                              className="text-[11px] font-medium text-[#0F766E] underline hover:text-[#0F766E] disabled:opacity-50 whitespace-nowrap"
+                              title="Reload projects from Google Cloud (for projects created in Cloud Console)"
+                            >
+                              {gcpProjectsLoading ? 'Refreshing…' : 'Refresh'}
+                            </button>
                           </div>
 
                           {!showNewProjectForm ? (
