@@ -1,3 +1,75 @@
+export type GcpHttpError = Error & {
+  status?: number;
+  gcpStatus?: string;
+  gcpReason?: string;
+  gcpMessage?: string;
+};
+
+const BEARER_TOKEN_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
+const GOOGLE_ACCESS_TOKEN_RE = /\bya29\.[A-Za-z0-9._-]+/g;
+const SENSITIVE_KEY_VALUE_RE =
+  /("?(?:access_token|id_token|refresh_token|authorization|client_secret|private_key)"?\s*[:=]\s*"?)[^"\s,}]+/gi;
+
+// Error text is surfaced in the wizard UI. Never echo request headers or
+// credentials if a provider echoes them back in an error body.
+export const sanitizeGcpErrorText = (text: unknown): string => {
+  let out = typeof text === 'string' ? text : String(text ?? '');
+  out = out
+    .replace(BEARER_TOKEN_RE, 'Bearer [redacted]')
+    .replace(GOOGLE_ACCESS_TOKEN_RE, '[redacted-token]')
+    .replace(SENSITIVE_KEY_VALUE_RE, '$1[redacted]');
+  return out.slice(0, 600);
+};
+
+// Parse a GCP JSON error body into the actionable parts
+// (error.message / error.status / error.errors|details[].reason).
+export const parseGcpErrorDetails = (bodyText: string) => {
+  const raw = typeof bodyText === 'string' ? bodyText : '';
+  let status: string | undefined;
+  let message: string | undefined;
+  let reason: string | undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    const err = parsed?.error;
+    if (err && typeof err === 'object') {
+      if (typeof err.status === 'string') status = err.status;
+      if (typeof err.message === 'string') message = err.message;
+      if (Array.isArray(err.errors)) {
+        const found = err.errors.find((item: any) => typeof item?.reason === 'string');
+        if (found) reason = found.reason;
+      }
+      if (!reason && Array.isArray(err.details)) {
+        const found = err.details.find((item: any) => typeof item?.reason === 'string');
+        if (found) reason = found.reason;
+      }
+    } else if (typeof err === 'string') {
+      message = err;
+    }
+  } catch {
+    // Non-JSON body: fall back to raw text below.
+  }
+  const fallback = raw.trim();
+  return {
+    status,
+    message: sanitizeGcpErrorText(message ?? (fallback || undefined)),
+    reason: reason ? sanitizeGcpErrorText(reason) : undefined,
+  };
+};
+
+const buildGcpApiError = (httpStatus: number, bodyText: string, url: string, statusText?: string): GcpHttpError => {
+  const details = parseGcpErrorDetails(bodyText);
+  const detail = details.message || sanitizeGcpErrorText(statusText || 'Request failed');
+  const labels = [details.status, details.reason].filter(Boolean).join(' / ');
+  const err = new Error(
+    `GCP API error (${httpStatus})${labels ? ` ${labels}` : ''}: ${detail} [${sanitizeGcpErrorText(url)}]`
+  ) as GcpHttpError;
+  err.status = httpStatus;
+  err.gcpStatus = details.status;
+  err.gcpReason = details.reason;
+  err.gcpMessage = detail;
+  return err;
+};
+
 export const gcpApiFetch = async (url: string, token: string, opts?: Record<string, any>) => {
   const options = opts || {};
   const response = await fetch(url, {
@@ -7,11 +79,125 @@ export const gcpApiFetch = async (url: string, token: string, opts?: Record<stri
   });
   if (!response.ok) {
     const err = await response.text().catch(() => response.statusText);
-    throw new Error(`GCP API error (${response.status}) [${url}]: ${err}`);
+    throw buildGcpApiError(response.status, err, url, response.statusText);
   }
   if (response.status === 204) return {};
   const text = await response.text();
   return text ? JSON.parse(text) : {};
+};
+
+// Transient IAM/WIF propagation errors (API just enabled / service still
+// activating / pool not yet visible). Real permission denials are NOT
+// transient and must surface to the user immediately.
+export const isTransientIamError = (error: unknown, opts?: { retryNotFound?: boolean }): boolean => {
+  const err = error as Partial<GcpHttpError> | undefined;
+  const message = String((err as any)?.message || error || '');
+  const status = typeof err?.status === 'number' ? err.status : undefined;
+  if (status === 429 || status === 500 || status === 503) return true;
+  if (err?.gcpStatus === 'UNAVAILABLE' || err?.gcpStatus === 'INTERNAL' || err?.gcpStatus === 'RESOURCE_EXHAUSTED') {
+    return true;
+  }
+  if (err?.gcpReason === 'SERVICE_DISABLED') return true;
+  if (/SERVICE_DISABLED|accessNotConfigured|API has not been used in project|is disabled|SERVICE_CONFIG/i.test(message)) {
+    return true;
+  }
+  if (opts?.retryNotFound && (status === 404 || /404|NOT_FOUND/i.test(message))) return true;
+  return false;
+};
+
+export type IamRetryOptions = {
+  attempts?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  retryNotFound?: boolean;
+  label?: string;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+// Bounded retry/backoff around a single IAM call. Only transient errors are
+// retried; the cap guarantees the operation fails cleanly instead of hanging.
+export const withIamPropagationRetry = async <T>(
+  operation: () => Promise<T>,
+  log?: (msg: string) => void,
+  opts?: IamRetryOptions
+): Promise<T> => {
+  const attempts = Math.max(1, opts?.attempts ?? 4);
+  const baseDelayMs = opts?.baseDelayMs ?? 2000;
+  const maxDelayMs = opts?.maxDelayMs ?? 15000;
+  const sleep = opts?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (!isTransientIamError(error, { retryNotFound: opts?.retryNotFound }) || attempt === attempts) break;
+      const delay = Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs);
+      log?.(`${opts?.label ?? 'IAM API'} not ready yet (attempt ${attempt}/${attempts}), retrying in ${Math.max(1, Math.round(delay / 1000))}s...`);
+      await sleep(delay);
+    }
+  }
+  throw lastError;
+};
+
+export type EnsureApiOptions = {
+  attempts?: number;
+  delayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+// Enable a GCP service via Service Usage before calling its API. Read-first:
+// an already-enabled API short-circuits with zero writes (keeps the e2e
+// identity's read-only path working). Bounded wait for ENABLED afterwards.
+export const ensureGcpApiEnabled = async (
+  token: string,
+  projectId: string,
+  apiName: string,
+  log?: (msg: string) => void,
+  opts?: EnsureApiOptions
+): Promise<void> => {
+  const serviceUrl = `https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${apiName}`;
+  const sleep = opts?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const attempts = Math.max(1, opts?.attempts ?? 10);
+  const delayMs = opts?.delayMs ?? 3000;
+  const stateOf = (svc: any) => svc?.state || svc?.config?.state || '';
+  let lastReadError: unknown;
+  const readState = async (): Promise<string> => {
+    try {
+      const svc = await gcpApiFetch(serviceUrl, token);
+      lastReadError = undefined;
+      return stateOf(svc);
+    } catch (e) {
+      lastReadError = e;
+      return '';
+    }
+  };
+
+  if ((await readState()) === 'ENABLED') {
+    log?.(`API ${apiName} is already enabled.`);
+    return;
+  }
+
+  log?.(`Enabling API ${apiName}...`);
+  try {
+    await gcpApiFetch(`${serviceUrl}:enable`, token, { method: 'POST', body: '{}' });
+  } catch (e: any) {
+    const msg = String(e?.message || '');
+    if (!/ALREADY_ENABLED|already enabled|has already been enabled/i.test(msg)) throw e;
+  }
+
+  for (let i = 0; i < attempts; i++) {
+    if ((await readState()) === 'ENABLED') {
+      log?.(`API ${apiName} is now enabled.`);
+      return;
+    }
+    if (i < attempts - 1) await sleep(delayMs);
+  }
+  const errTail = lastReadError instanceof Error ? ` Last error: ${lastReadError.message}` : '';
+  throw new Error(
+    `GCP API ${apiName} did not become ENABLED on project ${projectId} after ${attempts} checks. ` +
+    `Enable iam.googleapis.com in Google Cloud Console or retry.${errTail}`
+  );
 };
 
 /**
@@ -135,53 +321,154 @@ const awaitOperation = async (token: string, operationName: string, log?: (msg: 
   throw new Error(`Operation ${operationName} did not complete within 60s`);
 };
 
-export const createWorkloadIdentityPool = async (token: string, gcpProjectId: string, poolId: string, log: (msg: string) => void) => {
+export type WifRetryOptions = IamRetryOptions & {
+  pollAttempts?: number;
+  pollDelayMs?: number;
+  apiPollAttempts?: number;
+  apiPollDelayMs?: number;
+};
+
+export const createWorkloadIdentityPool = async (
+  token: string,
+  gcpProjectId: string,
+  poolId: string,
+  log: (msg: string) => void,
+  opts?: WifRetryOptions
+) => {
   log('Creating workload identity pool...');
+  const sleep = opts?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const retryOpts = {
+    attempts: opts?.attempts ?? 4,
+    baseDelayMs: opts?.baseDelayMs ?? 2000,
+    maxDelayMs: opts?.maxDelayMs ?? 15000,
+    sleep,
+  };
+  const pollAttempts = Math.max(1, opts?.pollAttempts ?? 8);
+  const pollDelayMs = opts?.pollDelayMs ?? 3000;
+
+  // Step 4 runs before the VM/API step: enable the IAM API up front so pool
+  // GET/POST does not fail with 403 SERVICE_DISABLED on a fresh project.
+  await ensureGcpApiEnabled(token, gcpProjectId, 'iam.googleapis.com', log, {
+    attempts: opts?.apiPollAttempts ?? 10,
+    delayMs: opts?.apiPollDelayMs ?? 3000,
+    sleep,
+  });
+
   const poolFullName = `projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}`;
+  const poolUrl = `https://iam.googleapis.com/v1/${poolFullName}`;
+
+  // Bounded poll until the pool is ACTIVE and its canonical resource name
+  // (numeric project number) is available.
+  const waitForActivePool = async (): Promise<string> => {
+    let lastState = 'unknown';
+    let lastError: unknown;
+    for (let i = 0; i < pollAttempts; i++) {
+      try {
+        const live = await gcpApiFetch(poolUrl, token);
+        lastError = undefined;
+        lastState = live?.state || (live?.name ? 'ACTIVE' : 'unknown');
+        if (live?.name && live.state !== 'DELETED' && (live.state === 'ACTIVE' || !live.state)) {
+          return live.name;
+        }
+      } catch (e) {
+        if (!isTransientIamError(e, { retryNotFound: true })) throw e;
+        lastError = e;
+      }
+      if (i < pollAttempts - 1) {
+        const delay = Math.min(pollDelayMs * (i + 1), 10000);
+        log?.(`Waiting for workload identity pool to become ACTIVE (attempt ${i + 1}/${pollAttempts})...`);
+        await sleep(delay);
+      }
+    }
+    const detail = lastError instanceof Error ? ` Last error: ${lastError.message}` : ` Last state: ${lastState}`;
+    throw new Error(
+      `Workload Identity Pool ${poolFullName} did not become ACTIVE after ${pollAttempts} checks.${detail}`
+    );
+  };
+
+  const undeletePool = async (resourceName: string) => {
+    log('Workload identity pool is soft-deleted — restoring it via :undelete...');
+    const op = await withIamPropagationRetry(
+      () => gcpApiFetch(
+        `https://iam.googleapis.com/v1/${resourceName}:undelete`,
+        token,
+        { method: 'POST', body: '{}' }
+      ),
+      log,
+      { ...retryOpts, label: 'Pool :undelete' }
+    );
+    if (op?.name?.includes('/operations/')) {
+      log('Pool restore is async, waiting for completion...');
+      await awaitOperation(token, op.name, log);
+    }
+  };
+
   // GET-before-POST (Edit 3.2): a pre-provisioned pool must succeed with
   // READ-ONLY permissions — the old POST-then-recover path needed create.
+  // Only a 404/NOT_FOUND means "absent"; transient errors are retried with a
+  // bounded backoff and otherwise surfaced instead of swallowed.
   try {
-    const existing = await gcpApiFetch(
-      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}`,
-      token
+    const existing = await withIamPropagationRetry(
+      () => gcpApiFetch(poolUrl, token),
+      log,
+      { ...retryOpts, label: 'Pool lookup' }
     );
     if (existing?.name) {
+      if (existing.state === 'DELETED') {
+        await undeletePool(existing.name);
+        return await waitForActivePool();
+      }
       log('Workload identity pool already exists — no write needed.');
       return existing.name;
     }
-  } catch {
+  } catch (e) {
+    if (!/404|NOT_FOUND/i.test(String((e as Error)?.message || ''))) throw e;
     // 404 = absent; create below.
   }
+
+  let created: any;
   try {
-    const pool = await gcpApiFetch(
-      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools?workloadIdentityPoolId=${poolId}`,
-      token,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          displayName: 'Firebase Deploy Pool',
-          description: 'For GitHub Actions Firebase deployment via OIDC'
-        })
-      }
+    created = await withIamPropagationRetry(
+      () => gcpApiFetch(
+        `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools?workloadIdentityPoolId=${poolId}`,
+        token,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            displayName: 'Firebase Deploy Pool',
+            description: 'For GitHub Actions Firebase deployment via OIDC'
+          })
+        }
+      ),
+      log,
+      { ...retryOpts, label: 'Pool create' }
     );
-    if (pool.name?.includes('/operations/')) {
-      log('Pool creation is async, waiting for completion...');
-      const result = await awaitOperation(token, pool.name, log);
-      return result?.name || poolFullName;
-    }
-    return pool.name || poolFullName;
   } catch (e) {
-    try {
-      const existing = await gcpApiFetch(
-        `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}`,
-        token
-      );
-      return existing.name || poolFullName;
-    } catch (e2) {
-      log('Pool GET failed, using constructed name');
-      return poolFullName;
+    const msg = String((e as Error)?.message || '');
+    if (/409|ALREADY_EXISTS/i.test(msg)) {
+      // Race / pre-existing pool — inspect it (and restore if soft-deleted).
+      let live: any = null;
+      try {
+        live = await gcpApiFetch(poolUrl, token);
+      } catch (lookupErr) {
+        if (!/404|NOT_FOUND/i.test(String((lookupErr as Error)?.message || ''))) throw lookupErr;
+      }
+      if (live?.state === 'DELETED') {
+        await undeletePool(live.name || poolFullName);
+        return await waitForActivePool();
+      }
+      if (live?.name) {
+        log('Workload identity pool already exists — no write needed.');
+        return live.name;
+      }
     }
+    throw e;
   }
+  if (created?.name?.includes('/operations/')) {
+    log('Pool creation is async, waiting for completion...');
+    await awaitOperation(token, created.name, log);
+  }
+  return await waitForActivePool();
 };
 
 // GitHub repo identifiers are interpolated into IAM policy CEL conditions
@@ -217,27 +504,37 @@ const isExpectedGitHubProvider = (provider: any, expectedCondition: string): boo
   return expectedKeys.every((k) => mapping[k] === EXPECTED_GITHUB_MAPPING[k]);
 };
 
-export const createWorkloadIdentityProvider = async (token: string, gcpProjectId: string, poolId: string, providerId: string, repoFullName: string, log: (msg: string) => void) => {
+export const createWorkloadIdentityProvider = async (token: string, gcpProjectId: string, poolId: string, providerId: string, repoFullName: string, log: (msg: string) => void, opts?: IamRetryOptions) => {
   assertValidRepoName(repoFullName);
   log('Creating workload identity provider for GitHub...');
   const providerFullName = `projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
   const providerUrl = `https://iam.googleapis.com/v1/${providerFullName}`;
   const expectedCondition = `assertion.repository == '${repoFullName}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches(r'^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$'))`;
+  const retryOpts = {
+    attempts: opts?.attempts ?? 4,
+    baseDelayMs: opts?.baseDelayMs ?? 2000,
+    maxDelayMs: opts?.maxDelayMs ?? 15000,
+    sleep: opts?.sleep,
+  };
 
   const repairProvider = async () => {
     log('Provider drifted — repairing enabled state, issuer, attribute mapping, and condition...');
-    const op = await gcpApiFetch(
-      `${providerUrl}?updateMask=disabled,attributeMapping,attributeCondition,oidc`,
-      token,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          disabled: false,
-          attributeMapping: EXPECTED_GITHUB_MAPPING,
-          attributeCondition: expectedCondition,
-          oidc: { issuerUri: EXPECTED_GITHUB_ISSUER }
-        })
-      }
+    const op = await withIamPropagationRetry(
+      () => gcpApiFetch(
+        `${providerUrl}?updateMask=disabled,attributeMapping,attributeCondition,oidc`,
+        token,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            disabled: false,
+            attributeMapping: EXPECTED_GITHUB_MAPPING,
+            attributeCondition: expectedCondition,
+            oidc: { issuerUri: EXPECTED_GITHUB_ISSUER }
+          })
+        }
+      ),
+      log,
+      { ...retryOpts, label: 'Provider update' }
     );
     if (op?.name?.includes('/operations/')) {
       log('Provider update is async, waiting for completion...');
@@ -246,7 +543,11 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
   };
 
   const verifyProvider = async () => {
-    const verified = await gcpApiFetch(providerUrl, token);
+    const verified = await withIamPropagationRetry(
+      () => gcpApiFetch(providerUrl, token),
+      log,
+      { ...retryOpts, label: 'Provider verify', retryNotFound: true }
+    );
     if (!isExpectedGitHubProvider(verified, expectedCondition)) {
       throw new Error(
         `WIF provider ${providerId} failed verification (state, enabled, issuer, mapping, or condition drifted) — refusing to bind deploy SAs.`
@@ -261,7 +562,11 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
   // repair all fields and post-verify, failing closed if drift remains.
   let exists = false;
   try {
-    const existing = await gcpApiFetch(providerUrl, token);
+    const existing = await withIamPropagationRetry(
+      () => gcpApiFetch(providerUrl, token),
+      log,
+      { ...retryOpts, label: 'Provider lookup' }
+    );
     if (existing) {
       exists = true;
       if (isExpectedGitHubProvider(existing, expectedCondition)) {
@@ -279,22 +584,26 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
   }
 
   try {
-    const provider = await gcpApiFetch(
-      `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers?workloadIdentityPoolProviderId=${providerId}`,
-      token,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          displayName: 'GitHub Actions',
-          description: 'OIDC provider for GitHub Actions',
-          disabled: false,
-          attributeMapping: EXPECTED_GITHUB_MAPPING,
-          attributeCondition: expectedCondition,
-          oidc: {
-            issuerUri: EXPECTED_GITHUB_ISSUER
-          }
-        })
-      }
+    const provider = await withIamPropagationRetry(
+      () => gcpApiFetch(
+        `https://iam.googleapis.com/v1/projects/${gcpProjectId}/locations/global/workloadIdentityPools/${poolId}/providers?workloadIdentityPoolProviderId=${providerId}`,
+        token,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            displayName: 'GitHub Actions',
+            description: 'OIDC provider for GitHub Actions',
+            disabled: false,
+            attributeMapping: EXPECTED_GITHUB_MAPPING,
+            attributeCondition: expectedCondition,
+            oidc: {
+              issuerUri: EXPECTED_GITHUB_ISSUER
+            }
+          })
+        }
+      ),
+      log,
+      { ...retryOpts, label: 'Provider create' }
     );
     if (provider?.name?.includes('/operations/')) {
       log('Provider creation is async, waiting for completion...');
@@ -303,7 +612,11 @@ export const createWorkloadIdentityProvider = async (token: string, gcpProjectId
     return await verifyProvider();
   } catch (e: any) {
     if (!/409|ALREADY_EXISTS/i.test(e?.message || '')) throw e;
-    const existing = await gcpApiFetch(providerUrl, token);
+    const existing = await withIamPropagationRetry(
+      () => gcpApiFetch(providerUrl, token),
+      log,
+      { ...retryOpts, label: 'Provider lookup', retryNotFound: true }
+    );
     if (isExpectedGitHubProvider(existing, expectedCondition)) {
       log('Provider already exists with verified GitHub OIDC config — no write needed.');
       return existing.name || providerFullName;
@@ -661,7 +974,8 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
       );
       return; // success
     } catch (e) {
-      const isPoolError = e.message?.includes('Identity Pool does not exist');
+      const errMsg = String((e as Error)?.message || '');
+      const isPoolError = errMsg.includes('Identity Pool does not exist') || isTransientIamError(e);
       if (isPoolError && attempt < 8) {
         const delay = Math.min(5000 * (attempt + 1), 30000);
         log(`Pool not yet propagated (attempt ${attempt + 1}/${9}), retrying in ${delay / 1000}s...`);
@@ -675,7 +989,7 @@ export const grantPoolAccessToSA = async (token: string, gcpProjectId: string, s
       // errors keep retrying above.
       if (/Refusing to/.test(e?.message || '')) throw e;
       if (isPoolError) {
-        throw new Error('Workload Identity Pool did not propagate after retries. Please wait a minute and try again.', { cause: e });
+        throw new Error(`Workload Identity Pool did not propagate after retries: ${errMsg}`, { cause: e });
       }
       throw new Error(`setIamPolicy failed for ${saEmail}: ${e.message}. No fallback applied — existing bindings preserved.`, { cause: e });
     }

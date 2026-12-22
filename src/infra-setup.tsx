@@ -15,6 +15,7 @@ import {
   smRemoveSecretMember,
   fetchGoogleUserEmail
 } from './framework/infra-setup/api';
+import { stepErrorFor } from './framework/infra-setup/step-errors';
 import { SCHEMAS } from './framework/infra-setup/schemas';
 import { StepHeader } from './framework/infra-setup/steps';
 import { useWizardProgress } from './framework/infra-setup/useWizardProgress';
@@ -212,6 +213,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   const [oidcSetupStatus, setOidcSetupStatus] = useState('idle');
   const [oidcSetupMessage, setOidcSetupMessage] = useState('');
   const [oidcSetupStep, setOidcSetupStep] = useState('');
+  // Step 4 (CI Deployment / OIDC) owns its own error state so GitHub/WIF
+  // failures render only inside Step 4, never in Step 3's Billing section.
+  const [oidcError, setOidcError] = useState(null);
   const [gcpSaStagingEmail, setGcpSaStagingEmail] = useState('');
   const [gcpSaProductionEmail, setGcpSaProductionEmail] = useState('');
   const [gcpWifPoolName, setGcpWifPoolName] = useState('');
@@ -736,13 +740,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
   const setupOidcInfrastructure = async (repoFullName: string) => {
     if (!githubPat || !repoFullName) return null;
+    setOidcError(null);
     setOidcSetupStatus('creating');
     setOidcSetupStep('Starting OIDC setup...');
     
     try {
       const token = await getAccessToken();
       if (!token) {
-        setError('Need GCP access token. Please reconnect your Google account or re-upload service account key.');
+        setOidcError('Need GCP access token. Please reconnect your Google account or re-upload service account key.');
         setOidcSetupStatus('error');
         return null;
       }
@@ -820,14 +825,14 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         setGcpAccessToken(null);
         setOidcSetupStep('Failed: Google Cloud session expired');
         const friendly = 'Your Google Cloud session expired. Use the "Connect Google Cloud Account" button in this section to refresh, then try again.';
-        setError(friendly);
+        setOidcError(friendly);
         // Re-throw so the caller's error box shows the actionable message
         // (the token is now null, so the in-section connect banner renders).
         // cause preserved: the underlying 401 lives in the console.
         throw new Error(friendly, { cause: err });
       } else {
         setOidcSetupStep(`Failed: ${err.message}`);
-        setError('OIDC setup failed: ' + err.message);
+        setOidcError('OIDC setup failed: ' + err.message);
         // Re-throw the REAL error — swallowing it made proceedWithOidcSetup
         // blame the Google session for what was actually a propagation/
         // API failure (e.g. Workload Identity Pool retry exhaustion).
@@ -844,13 +849,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     if (!githubPat || !githubRepoName) return false;
     const errors = validate({ githubPat }, { githubPat: SCHEMAS.githubPat });
     if (errors) {
-      setError(errors.githubPat);
+      setOidcError(errors.githubPat);
       addOidcLog('GitHub variable upload blocked: invalid PAT format');
       setGithubVarUploading(false);
       return false;
     }
     if (!githubRateLimit.check()) {
-      setError('Rate limit reached for GitHub uploads. Try again in a minute.');
+      setOidcError('Rate limit reached for GitHub uploads. Try again in a minute.');
       setGithubVarUploading(false);
       return false;
     }
@@ -922,7 +927,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         // the GitHub API instead of trusting console output.
         addOidcLog(`WARNING: GitHub variable upload failed (${err.message}). The e2e test will fail its variables assertion if the deploy set is missing.`);
       } else {
-        setError('Failed to upload GitHub variables: ' + err.message);
+        setOidcError('Failed to upload GitHub variables: ' + err.message);
       }
       return false;
     } finally {
@@ -2366,7 +2371,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       { name: 'serviceusage.googleapis.com', displayName: 'Service Usage API' },
       { name: 'secretmanager.googleapis.com', displayName: 'Secret Manager API' },
       { name: 'cloudbilling.googleapis.com', displayName: 'Cloud Billing API' },
-      { name: 'iamcredentials.googleapis.com', displayName: 'IAM Service Account Credentials API' }
+      { name: 'iamcredentials.googleapis.com', displayName: 'IAM Service Account Credentials API' },
+      { name: 'iam.googleapis.com', displayName: 'Identity and Access Management (IAM) API' }
     ];
 
     try {
@@ -2955,6 +2961,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       
       wizard.dispatch({ type: 'CLEAR' });
       setError(null);
+      setOidcError(null);
+      setOidcSetupStatus('idle');
+      setOidcSetupStep('');
       
       addNotification('Infrastructure disconnected successfully!', 'success');
     } catch (err) {
@@ -3197,7 +3206,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       { name: 'serviceusage.googleapis.com', displayName: 'Service Usage API' },
       { name: 'secretmanager.googleapis.com', displayName: 'Secret Manager API' },
       { name: 'cloudbilling.googleapis.com', displayName: 'Cloud Billing API' },
-      { name: 'iamcredentials.googleapis.com', displayName: 'IAM Service Account Credentials API' }
+      { name: 'iamcredentials.googleapis.com', displayName: 'IAM Service Account Credentials API' },
+      { name: 'iam.googleapis.com', displayName: 'Identity and Access Management (IAM) API' }
     ];
 
     for (const api of apis) {
@@ -3580,6 +3590,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     saveConfig({ discord_bot_added: true });
     wizard.dispatch({ type: 'COLLAPSE_AND_EXPAND', remove: [1], add: 2 });
   };
+
+  // Step 4 owns its own error state; Step 3's Billing section must never
+  // render a GitHub/OIDC failure (see step-errors.js).
+  const step3BillingError = stepErrorFor(3, { error, oidcError });
+  const step4Error = stepErrorFor(4, { error, oidcError }) || (oidcSetupStatus === 'error' ? oidcSetupStep : null);
 
   return (
     <div className="graph-paper min-h-screen"><div className="max-w-4xl mx-auto p-6">
@@ -4340,9 +4355,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     Re-check Billing Status
                   </button>
 
-                  {error && (
+                  {step3BillingError && (
                     <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-sm text-red-700 text-sm">
-                      {error}
+                      {step3BillingError}
                       <button onClick={() => setError(null)} className="ml-2 text-red-500 underline text-xs">Dismiss</button>
                     </div>
                   )}
@@ -4372,11 +4387,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
                   <button
                     onClick={async () => {
-                      setError(null);
+                      setOidcError(null);
                       // Schema validation, not a prefix sniff: fine-grained
                       // github_pat_ tokens are as valid as classic ghp_ ones.
                       if (validate({ githubPat }, { githubPat: SCHEMAS.githubPat })) {
-                        setError('Please enter a valid GitHub PAT (starts with ghp_ or github_pat_)');
+                        setOidcError('Please enter a valid GitHub PAT (starts with ghp_ or github_pat_)');
                       } else {
                         try {
                           // Determine repo owner from PAT
@@ -4399,7 +4414,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
 
                           await proceedWithOidcSetup(actualRepoName);
                         } catch (err) {
-                          setError('GitHub setup failed: ' + err.message);
+                          setOidcError('GitHub setup failed: ' + err.message);
                         }
                       }
                     }}
@@ -4451,11 +4466,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                       </p>
                       <button
                         onClick={async () => {
-                          setError(null);
+                          setOidcError(null);
                           try {
                             await proceedWithOidcSetup(repoCollision.fullName);
                           } catch (err) {
-                            setError('GitHub setup failed: ' + err.message);
+                            setOidcError('GitHub setup failed: ' + err.message);
                           }
                         }}
                         disabled={oidcSetupStatus === 'creating'}
@@ -4482,11 +4497,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                           onClick={async () => {
                             const newName = repoCollisionNewName.trim() || `${repoCollision.name}-new`;
                             const fullName = `${repoCollision.owner}/${newName}`;
-                            setError(null);
+                            setOidcError(null);
                             try {
                               await proceedWithOidcSetup(fullName);
                             } catch (err) {
-                              setError('GitHub setup failed: ' + err.message);
+                              setOidcError('GitHub setup failed: ' + err.message);
                             }
                           }}
                           disabled={oidcSetupStatus === 'creating'}
@@ -4524,10 +4539,18 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                     </div>
                   )}
 
-                  {oidcSetupStatus === 'error' && (
-                    <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-sm flex items-center gap-2">
-                      <AlertTriangle className="text-red-500" size={18} />
-                      <span className="text-red-700 text-sm">{oidcSetupStep}</span>
+                  {step4Error && (
+                    <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-sm flex items-start gap-2">
+                      <AlertTriangle className="text-red-500 shrink-0" size={18} />
+                      <span className="text-red-700 text-sm flex-1">{step4Error}</span>
+                      {oidcError && (
+                        <button
+                          onClick={() => { setOidcError(null); if (oidcSetupStatus === 'error') { setOidcSetupStatus('idle'); setOidcSetupStep(''); } }}
+                          className="text-red-500 underline text-xs shrink-0"
+                        >
+                          Dismiss
+                        </button>
+                      )}
                     </div>
                   )}
                       </section>
