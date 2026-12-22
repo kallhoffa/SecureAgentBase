@@ -151,10 +151,32 @@ EOF
 
 echo "Running security-auditor against ${OPENCODE_URL}..."
 mkdir -p .scratch
-# --dir pins the repo on a shared Kimaki server so the auditor resolves
-# docs/security-invariants.md and reads files in THIS repository, not the
-# server's default working directory.
-AUDIT_OUT=$(printf '%s' "$PROMPT" | timeout 600 opencode run --attach "$OPENCODE_URL" --agent security-auditor --dir "$(git rev-parse --show-toplevel)" --title "pre-push-audit-$(date -u +%Y%m%dT%H%M%SZ)")
+REPO_ROOT=$(git rev-parse --show-toplevel)
+AUDIT_TITLE="pre-push-audit-$(date -u +%Y%m%dT%H%M%SZ)"
+# OpenCode v1 and v2 have different `run` flags: v1 uses `--attach` + `--dir`;
+# v2 removed both (it uses `--server` + background-service discovery and the
+# process cwd). Probe the installed CLI so either version works.
+if opencode run --help 2>/dev/null | grep -q -- '--attach'; then
+  # --dir pins the repo on a shared Kimaki server so the auditor resolves
+  # docs/security-invariants.md and reads files in THIS repository, not the
+  # server's default working directory.
+  AUDIT_OUT=$(printf '%s' "$PROMPT" | timeout 600 opencode run --attach "$OPENCODE_URL" --agent security-auditor --dir "$REPO_ROOT" --title "$AUDIT_TITLE")
+else
+  # v2: fail closed unless the CLI's background service is the server we
+  # discovered above (never spawn a second daemon). The prompt is passed via
+  # stdin so large diffs never hit ARG_MAX; `cd` pins the project directory.
+  SERVICE_URL=$(opencode service status 2>/dev/null | head -n1 || true)
+  if [ -z "$SERVICE_URL" ] || [ "$SERVICE_URL" != "$OPENCODE_URL" ]; then
+    echo "ERROR: OpenCode v2 background service (${SERVICE_URL:-none}) does not match ${OPENCODE_URL}."
+    echo "       Start the matching OpenCode service (opencode service start) and retry."
+    exit 1
+  fi
+  V2_ARGS=(run --agent security-auditor --title "$AUDIT_TITLE")
+  if [ -n "${OPENCODE_PASSWORD:-}" ]; then
+    V2_ARGS+=(--server "$OPENCODE_URL")
+  fi
+  AUDIT_OUT=$(cd "$REPO_ROOT" && printf '%s' "$PROMPT" | timeout 600 opencode "${V2_ARGS[@]}")
+fi
 
 printf '%s\n' "$AUDIT_OUT" | tee .scratch/last-security-audit.md
 
