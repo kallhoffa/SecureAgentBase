@@ -18,6 +18,12 @@ import {
 import { SCHEMAS } from './framework/infra-setup/schemas';
 import { StepHeader } from './framework/infra-setup/steps';
 import { useWizardProgress } from './framework/infra-setup/useWizardProgress';
+import {
+  WIZARD_CONFIG_KEY,
+  WIZARD_PROGRESS_KEY,
+  restoreWizardState,
+  sanitizeWizardConfigForStorage,
+} from './framework/infra-setup/wizard-storage';
 
 // URL builders. User-controlled values always flow through URLSearchParams or
 // encodeURIComponent so they are percent-encoded, never interpolated raw into
@@ -60,55 +66,24 @@ interface Window {
   };
 }
 
-const LOCALSTORAGE_KEY = 'infra_config_pending';
-const FORM_PROGRESS_KEY = 'infra_form_progress';
 // Operator-entered secrets (Discord bot token, GitHub PAT, service account
 // JSON) are held in component state ONLY and are never written to
 // localStorage, sessionStorage, or Firestore (GHSA-x49w) — they go straight
 // to GCP Secret Manager, and only the resulting secret *reference* is
 // persisted as `sm_secrets`. What is persisted below is non-secret
-// infrastructure config: vm_ip, project ids, repo name, Firebase config.
-// The dev-only form progress stores the literal string 'saved' as a
-// presence marker, never the value itself.
-
-
-
-
-const saveFormProgress = (data) => {
-  try {
-    localStorage.setItem(FORM_PROGRESS_KEY, JSON.stringify(data));
-  } catch (e) {
-    console.error('Error saving form progress:', e);
-  }
-};
-
-const loadFormProgress = () => {
-  try {
-    const data = localStorage.getItem(FORM_PROGRESS_KEY);
-    return data ? JSON.parse(data) : null;
-  } catch (e) {
-    console.error('Error loading form progress:', e);
-    return null;
-  }
-};
-
+// infrastructure config: project ids, repo name, Firebase config.
+// Step-completion markers are never persisted — sanitizeWizardConfigForStorage
+// strips legacy completion fields on write and restoreWizardState scrubs
+// stale ones (plus the old dev progress key) on load.
 
 const saveToLocalStorage = (data) => {
   try {
-    localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(
+      WIZARD_CONFIG_KEY,
+      JSON.stringify(sanitizeWizardConfigForStorage(data))
+    );
   } catch (e) {
     console.error('Error saving to localStorage:', e);
-  }
-};
-
-
-const loadFromLocalStorage = () => {
-  try {
-    const data = localStorage.getItem(LOCALSTORAGE_KEY);
-    return data ? JSON.parse(data) : null;
-  } catch (e) {
-    console.error('Error loading from localStorage:', e);
-    return null;
   }
 };
 
@@ -188,8 +163,6 @@ const [loading, setLoading] = useState(true);
 const [discordGuildId, setDiscordGuildId] = useState('');
 const [discordDetecting, setDiscordDetecting] = useState(false);
 const [discordBotAdded, setDiscordBotAdded] = useState(false);
-  const [vmHttpsUrl, setVmHttpsUrl] = useState('');
-  const [formProgressLoaded, setFormProgressLoaded] = useState(false);
   const [useOptimizedBundle, setUseOptimizedBundle] = useState(false);
   const [showRecreateOptions, setShowRecreateOptions] = useState(false);
 
@@ -2689,98 +2662,34 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   }, [e2eInjected, gcpAccessToken, projectId]);
 
   useEffect(() => {
-    const formProgress = loadFormProgress();
-    console.log('Loading form progress:', formProgress);
-    if (formProgress) {
-      // Firebase configs intentionally NOT restored from localStorage.
-      // The wizard re-runs Firebase setup on each session — stale
-      // configs from a prior run cause confusion and 400 errors.
-      if (formProgress.vmHttpsUrl) setVmHttpsUrl(formProgress.vmHttpsUrl);
-      if (formProgress.expandedSteps) wizard.dispatch({ type: 'SET_EXPANDED', steps: formProgress.expandedSteps });
-      // Note: serviceAccountJson is NOT restored from storage since it contains sensitive private_key
-      // User must re-upload the service account JSON each session
-      // projectId intentionally NOT restored from localStorage either
-    }
-    setFormProgressLoaded(true);
-  }, []);
-
-  useEffect(() => {
-    if (!formProgressLoaded) return;
-    
-    if (!import.meta.env.DEV) return;
-    const formData = {
-      githubPat: githubPat ? 'saved' : null,
-      discordBotToken: discordBotToken ? 'saved' : null,
-      discordGuildId,
-      expandedSteps,
-      serviceAccountJson: serviceAccountJson ? 'saved' : null,
-      godSaEmail,
-      gcpAccessToken: gcpAccessToken ? 'saved' : null,
-    };
-    saveFormProgress(formData);
-  }, [formProgressLoaded, githubPat, discordBotToken, discordGuildId, expandedSteps, serviceAccountJson, godSaEmail, gcpAccessToken]);
-
-  useEffect(() => {
     const loadInfraConfig = async () => {
-      const configData = loadFromLocalStorage();
-
-      if (configData) {
-        // projectId intentionally NOT restored. The wizard
-        // re-runs setup each session — a stale projectId causes Firebase
-        // setup to target the wrong project. E2E injection still sets it.
-        // setProjectId is skipped.
-        // GCP access token is NOT restored — it's short-lived (~1h) and
-        // gcpTokenExpiry can't be restored either, so getAccessToken() can't
-        // tell if it's valid. The user clicks "Connect Google Cloud Account"
-        // to get a fresh token when needed.
-        setGithubAppInstalled(configData.github_app_installed || false);
-        // vm_ip is NOT restored when real e2e credentials are injected: it
-        // marks step 3 complete and replaces the "Create VM" button with the
-        // VM-management view. A stale vm_ip from earlier runs would hide the
-        // Create button and fail the wizard test. E2E mode always creates a
-        // fresh VM, so the IP is never needed on load.
-        if (!e2eInjectedRef.current) setVmIp(configData.vm_ip || '');
-        // discord_bot_token intentionally NOT restored from browser storage
-        // via this path without a wrapper — restored in the dedicated mount
-        // effect below.
-        setDiscordGuildId(configData.discord_guild_id || configData.discordGuildId || '');
-        // discord_bot_added intentionally NOT restored — the wizard should
-        // start with step 1 incomplete each time. The user re-enters their
-        // bot token and clicks "Create Bot" to complete it.
-        // E2E injection still sets it via URL params.
-        // Firebase configs intentionally NOT restored.
-        // The wizard re-runs Firebase setup on each session — pre-populating
-        // with stale data from a prior run causes confusion and 400 errors.
-        // E2E injection still sets them via URL params.
-        // github_pat intentionally NOT restored (GHSA-x49w).
-        // Restored from browser storage in the dedicated mount effect below.
-
-        // OIDC values intentionally NOT restored — they mark
-        // subtask 4 as complete before the user has run OIDC setup.
-        if (configData.github_repo) setGithubRepoName(configData.github_repo);
-        
-        // Restore operator-entered secrets (Discord token, GitHub PAT, SA key)
-        // happens in a dedicated mount effect (below) that reads browser
-        // storage directly — deliberately NOT gated on localStorage so the
-        // restore can't be delayed by a slow read.
-
-        // Note: service_account_key is NOT restored from localStorage
-        // (private_key sensitive) — browser-storage restore covers the
-        // same-tab/fresh-tab cases (see the dedicated mount effect).
-
-        // god_sa_email intentionally NOT restored: the 3.1 green checkmark
-        // ("Connect Google Cloud & Service Account") must only appear when the
-        // service account is actually created THIS session — restoring a stale
-        // marker would light up 3.1 as complete before the user does any work
-        // (the silent GCP token refresh reconnects automatically, so
-        // gcpConnected alone must not imply the SA was configured).
-
-        // Stale vm_ip must not expand step 3 when e2e credentials are injected
-        // (see above).
-        if (!e2eInjectedRef.current && configData.vm_ip && !expandedSteps.includes(3)) {
-          wizard.dispatch({ type: 'EXPAND_STEP', step: 3 });
-        }
+      // restoreWizardState scrubs stale persisted completion markers and
+      // removes the legacy dev progress key; it returns ONLY safe text-field
+      // prefills. Completion is never restored from storage: a fresh load
+      // must not show green checkmarks until live session state exists.
+      let storage;
+      try {
+        storage = window.localStorage;
+      } catch {
+        storage = null;
       }
+      const restored = restoreWizardState(storage);
+
+      // projectId intentionally NOT restored. The wizard
+      // re-runs setup each session — a stale projectId causes Firebase
+      // setup to target the wrong project. E2E injection still sets it.
+      // GCP access token is NOT restored — it's short-lived (~1h) and
+      // gcpTokenExpiry can't be restored either, so getAccessToken() can't
+      // tell if it's valid. The user clicks "Connect Google Cloud Account"
+      // to get a fresh token when needed.
+      // vm_ip / discord_bot_added / god_sa_email / OIDC values / expandedSteps
+      // intentionally NOT restored — they mark steps complete before the user
+      // does any work this session.
+      // Firebase configs intentionally NOT restored.
+      // github_pat, service_account_key and discord_bot_token intentionally NOT
+      // restored (GHSA-x49w).
+      if (restored.githubRepoName) setGithubRepoName(restored.githubRepoName);
+      if (restored.discordGuildId) setDiscordGuildId(restored.discordGuildId);
 
       setLoading(false);
       setCheckingCompletion(false);
@@ -3017,8 +2926,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     }
 
     try {
-      localStorage.removeItem(LOCALSTORAGE_KEY);
-      localStorage.removeItem(FORM_PROGRESS_KEY);
+      localStorage.removeItem(WIZARD_CONFIG_KEY);
+      localStorage.removeItem(WIZARD_PROGRESS_KEY);
       
       setProjectId('');
       setGcpConnected(false);
