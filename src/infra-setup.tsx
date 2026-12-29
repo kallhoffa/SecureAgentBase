@@ -13,8 +13,14 @@ import {
   createDeployServiceAccount, grantFirebaseRoles, grantPoolAccessToSA,
   smWriteSecret,
   smRemoveSecretMember,
-  fetchGoogleUserEmail
+  fetchGoogleUserEmail,
+  parseGcpErrorDetails,
+  sanitizeGcpErrorText
 } from './framework/infra-setup/api';
+import {
+  addFirebaseToProject,
+  ensureGcpProjectExists
+} from './framework/infra-setup/firebase-setup';
 import { stepErrorFor } from './framework/infra-setup/step-errors';
 import {
   applyCreatedProject,
@@ -243,6 +249,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   const [selectedFirebaseStagingProject, setSelectedFirebaseStagingProject] = useState('');
   const [selectedFirebaseProductionProject, setSelectedFirebaseProductionProject] = useState('');
   const [autoConfiguringFirebase, setAutoConfiguringFirebase] = useState(false);
+  const firebaseSetupInFlightRef = useRef(false);
   const [firebaseAutoConfigMessage, setFirebaseAutoConfigMessage] = useState('');
 
   // Wizard progress reducer — owns expandedSteps and derives step completion
@@ -284,39 +291,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!resp.ok) {
-      const err = await resp.text().catch(() => resp.statusText);
-      throw new Error(`Failed to list Firebase projects (${resp.status}): ${err}`);
+      const raw = await resp.text().catch(() => resp.statusText);
+      const details = parseGcpErrorDetails(raw);
+      const detail = details.message || sanitizeGcpErrorText(resp.statusText);
+      throw new Error(`Failed to list Firebase projects (${resp.status}): ${sanitizeGcpErrorText(detail)}`);
     }
     const data = await resp.json();
     return data.results || [];
-  };
-
-  const addFirebaseToProject = async (token, gcpProjectId) => {
-    const maxAttempts = 6;
-    const initialDelay = 2000;
-
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const resp = await fetch(`https://firebase.googleapis.com/v1beta1/projects/${gcpProjectId}:addFirebase`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
-      });
-
-      if (resp.ok) return await resp.json();
-
-      const err = await resp.text().catch(() => resp.statusText);
-      if (err.includes('ALREADY_FIREBASE_PROJECT') || err.includes('already exists')) {
-        return { alreadyExists: true };
-      }
-
-      if (resp.status === 403 && attempt < maxAttempts - 1) {
-        const delay = initialDelay * Math.pow(2, attempt);
-        console.warn(`addFirebase 403 (attempt ${attempt + 1}), retrying in ${delay}ms...`);
-        await new Promise(r => setTimeout(r, delay));
-        continue;
-      }
-
-      throw new Error(`Failed to add Firebase to project (${resp.status}): ${err}`);
-    }
   };
 
   const listFirebaseWebApps = async (token, firebaseProjectId) => {
@@ -324,8 +305,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!resp.ok) {
-      const err = await resp.text().catch(() => resp.statusText);
-      throw new Error(`Failed to list web apps (${resp.status}): ${err}`);
+      const raw = await resp.text().catch(() => resp.statusText);
+      const details = parseGcpErrorDetails(raw);
+      const detail = details.message || sanitizeGcpErrorText(resp.statusText);
+      throw new Error(`Failed to list web apps (${resp.status}): ${sanitizeGcpErrorText(detail)}`);
     }
     const data = await resp.json();
     return data.apps || [];
@@ -338,8 +321,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       body: JSON.stringify({ displayName })
     });
     if (!resp.ok) {
-      const err = await resp.text().catch(() => resp.statusText);
-      throw new Error(`Failed to create web app (${resp.status}): ${err}`);
+      const raw = await resp.text().catch(() => resp.statusText);
+      const details = parseGcpErrorDetails(raw);
+      const detail = details.message || sanitizeGcpErrorText(resp.statusText);
+      throw new Error(`Failed to create web app (${resp.status}): ${sanitizeGcpErrorText(detail)}`);
     }
     const op = await resp.json();
     if (op.appId) return op;
@@ -353,7 +338,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         if (!opResp.ok) continue;
         const polled = await opResp.json();
         if (polled.error) {
-          throw new Error(`Failed to create web app: ${polled.error.message || JSON.stringify(polled.error)}`);
+          throw new Error(`Failed to create web app: ${sanitizeGcpErrorText(polled.error.message || '')}`);
         }
         if (polled.done && polled.response?.appId) return polled.response;
       }
@@ -380,8 +365,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         await new Promise(r => setTimeout(r, 3000));
         continue;
       }
-      const err = await resp.text().catch(() => resp.statusText);
-      throw new Error(`Failed to get web app config (${resp.status}): ${err}`);
+      const raw = await resp.text().catch(() => resp.statusText);
+      const details = parseGcpErrorDetails(raw);
+      const detail = details.message || sanitizeGcpErrorText(resp.statusText);
+      throw new Error(`Failed to get web app config (${resp.status}): ${sanitizeGcpErrorText(detail)}`);
     }
     throw new Error('Failed to get web app config after retries');
   };
@@ -525,7 +512,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         setGcpAccessToken(null);
         setError('Your Google Cloud session has expired. Click "Connect Google Cloud Account" below to refresh, then try again.');
       } else {
-        setError('Failed to load Firebase projects: ' + e.message);
+        setError('Failed to load Firebase projects: ' + sanitizeGcpErrorText(e?.message || e));
       }
       setFirebaseAutoConfigMessage('');
     } finally {
@@ -533,37 +520,6 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     }
   };
 
-
-  const ensureGcpProjectExists = async (projectIdVal, displayName, useSaToken = false) => {
-    const token = useSaToken ? (await getServiceAccountToken()) : (await getAccessToken());
-    if (!token) throw new Error('No auth token available');
-
-    const listRes = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectIdVal}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (listRes.ok) return;
-
-    const resp = await fetch('https://cloudresourcemanager.googleapis.com/v1/projects', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId: projectIdVal, name: displayName })
-    });
-    if (!resp.ok) {
-      const err = await resp.json();
-      if (err.error?.message?.includes('already exists')) return;
-      if (err.error?.code === 403) throw new Error('Cloud Resource Manager API not enabled.');
-      throw new Error(err.error?.message || 'Failed to create project');
-    }
-
-    for (let i = 0; i < 10; i++) {
-      await new Promise(r => setTimeout(r, 2000));
-      const check = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectIdVal}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (check.ok) return;
-    }
-    throw new Error('Project created but didn\'t become available within 20s');
-  };
 
   const ensureFirebaseOnProject = async (projectIdVal, useSaToken = false) => {
     const token = useSaToken ? (await getServiceAccountToken()) : (await getAccessToken());
@@ -573,6 +529,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     const projectErr = validate({ projectId: projectIdVal }, { projectId: SCHEMAS.projectId });
     if (projectErr) throw new Error(projectErr.projectId);
 
+    let iamPolicyWritten = false;
     const policyResp = await fetch(gcpApiProjectUrl(projectIdVal, 'getIamPolicy'), {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -610,12 +567,13 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
             headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
           });
+          iamPolicyWritten = true;
           await new Promise(r => setTimeout(r, 15000));
         }
       }
     }
 
-    await addFirebaseToProject(token, projectIdVal);
+    await addFirebaseToProject(token, projectIdVal, { iamPropagation: iamPolicyWritten, log: addStep3Log });
   };
 
   const setupFirebaseProject = async (projectIdVal, environment) => {
@@ -665,6 +623,9 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
   };
 
   const handleSetupExistingFirebase = async () => {
+    // In-flight ref guard: rapid double-clicks must not launch overlapping
+    // provisioning runs (and burn the per-minute addFirebase quota twice).
+    if (firebaseSetupInFlightRef.current) return;
     if (!gcpAccessToken) {
       setError('Please sign in to Google (Step 3) first.');
       return;
@@ -677,6 +638,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       setError('Rate limit reached for Firebase setup. Try again in a minute.');
       return;
     }
+    firebaseSetupInFlightRef.current = true;
     setAutoConfiguringFirebase(true);
     setFirebaseAutoConfigMessage('Configuring Firebase projects...');
     setError(null);
@@ -694,9 +656,22 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       } else {
         // Always create a new staging project named after the app, not
         // reuse the selected GCP project (that's for the service account).
-        const stagingProjectId = `${(projectName || 'app').toLowerCase().replace(/[^a-z0-9-]/g, '-')}-staging`;
-        setFirebaseAutoConfigMessage(`Creating staging project: ${stagingProjectId}...`);
-        await ensureGcpProjectExists(stagingProjectId, `${projectName || 'App'} Staging`, false);
+        const requestedStagingProjectId = `${(projectName || 'app').toLowerCase().replace(/[^a-z0-9-]/g, '-')}-staging`;
+        const token = await getAccessToken();
+        if (!token) throw new Error('No auth token available');
+        setFirebaseAutoConfigMessage(`Creating staging project: ${requestedStagingProjectId}...`);
+        const stagingProject = await ensureGcpProjectExists(
+          token,
+          requestedStagingProjectId,
+          `${projectName || 'App'} Staging`
+        );
+        if (stagingProject.suffixedFrom) {
+          addNotification(
+            `Project ID "${stagingProject.suffixedFrom}" was taken — created "${stagingProject.projectId}" instead.`,
+            'info'
+          );
+        }
+        const stagingProjectId = stagingProject.projectId;
         await ensureFirebaseOnProject(stagingProjectId, false);
         setFirebaseAutoConfigMessage('Setting up staging web app...');
         const stagingResult = await setupFirebaseProject(stagingProjectId, 'Staging');
@@ -715,10 +690,23 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         setFirebaseProductionData(productionConfig);
         if (productionClientId) setGcpClientIdProduction(productionClientId);
       } else if (gcpAccessToken) {
-        const prodProjectId = `${(projectName || 'app').toLowerCase().replace(/[^a-z0-9-]/g, '-')}-prod`;
-        setFirebaseAutoConfigMessage(`Creating production project ${prodProjectId}...`);
+        const requestedProdProjectId = `${(projectName || 'app').toLowerCase().replace(/[^a-z0-9-]/g, '-')}-prod`;
+        setFirebaseAutoConfigMessage(`Creating production project ${requestedProdProjectId}...`);
         try {
-          await ensureGcpProjectExists(prodProjectId, `${projectName || 'App'} Production`, false);
+          const token = await getAccessToken();
+          if (!token) throw new Error('No auth token available');
+          const prodProject = await ensureGcpProjectExists(
+            token,
+            requestedProdProjectId,
+            `${projectName || 'App'} Production`
+          );
+          if (prodProject.suffixedFrom) {
+            addNotification(
+              `Project ID "${prodProject.suffixedFrom}" was taken — created "${prodProject.projectId}" instead.`,
+              'info'
+            );
+          }
+          const prodProjectId = prodProject.projectId;
           await ensureFirebaseOnProject(prodProjectId, false);
           setFirebaseAutoConfigMessage('Setting up production web app...');
           const prodResult = await setupFirebaseProject(prodProjectId, 'Production');
@@ -728,7 +716,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           setFirebaseProductionData(productionConfig);
           if (productionClientId) setGcpClientIdProduction(productionClientId);
         } catch (prodErr) {
-          console.error('Production auto-creation failed:', prodErr);
+          console.error('Production auto-creation failed:', sanitizeGcpErrorText(prodErr?.message || String(prodErr)));
           addNotification('Production project setup failed. You can configure it later.', 'info');
         }
       } else {
@@ -741,9 +729,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       await saveConfig({ firebase_staging: stagingConfig, firebase_production: productionConfig }).catch(() => {});
     } catch (e) {
       console.error(e);
-      setError('Firebase setup failed: ' + e.message);
+      setError('Firebase setup failed: ' + sanitizeGcpErrorText(e?.message || e));
       setFirebaseAutoConfigMessage('');
     } finally {
+      firebaseSetupInFlightRef.current = false;
       setAutoConfiguringFirebase(false);
     }
   };
@@ -4185,8 +4174,8 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
                             </div>
 
                             <p className="text-xs text-[#57534E]">
-                              Staging uses {projectId ? `existing project "${projectId}"` : 'a new project'}.
-                              Production is always a new project.
+                              Leave a selector blank to auto-create a separate GCP project from your app name
+                              (<code>-staging</code> or <code>-prod</code>); a selected Firebase project is used as-is.
                             </p>
 
                             <button
