@@ -562,13 +562,17 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
           );
         } else {
           addMemberToBinding(bindings, 'roles/firebase.admin', `user:${grantEmail}`);
-          await fetch(gcpApiProjectUrl(projectIdVal, 'setIamPolicy'), {
+          const setResp = await fetch(gcpApiProjectUrl(projectIdVal, 'setIamPolicy'), {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ policy: { bindings, etag: policy.etag, version: 3 } })
           });
-          iamPolicyWritten = true;
-          await new Promise(r => setTimeout(r, 15000));
+          if (setResp.ok) {
+            iamPolicyWritten = true;
+            await new Promise(r => setTimeout(r, 15000));
+          } else {
+            console.warn(`setIamPolicy failed with HTTP ${setResp.status}; not treating addFirebase 403 as IAM propagation`);
+          }
         }
       }
     }
