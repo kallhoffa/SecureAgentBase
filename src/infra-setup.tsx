@@ -15,7 +15,8 @@ import {
   smRemoveSecretMember,
   fetchGoogleUserEmail,
   parseGcpErrorDetails,
-  sanitizeGcpErrorText
+  sanitizeGcpErrorText,
+  isServiceUsageEnabled
 } from './framework/infra-setup/api';
 import {
   addFirebaseToProject,
@@ -2380,14 +2381,15 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
     }
   };
 
-  const checkApiStatus = async (api) => {
+  const checkApiStatus = async (api, token = gcpAccessToken) => {
+    if (!token) return false;
     try {
       const response = await fetch(`https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${api}`, {
-        headers: { 'Authorization': `Bearer ${gcpAccessToken}` }
+        headers: { 'Authorization': `Bearer ${token}` }
       });
       if (response.ok) {
         const data = await response.json();
-        return data.config?.state === 'ENABLED';
+        return isServiceUsageEnabled(data);
       }
     } catch (e) {
       console.error('Error checking API status:', e);
@@ -3259,6 +3261,11 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
         continue;
       }
 
+      if (await checkApiStatus(api.name, enableToken)) {
+        log(`${api.displayName} is already enabled`);
+        continue;
+      }
+
       try {
         const response = await fetch(`https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${api.name}:enable`, {
           method: 'POST',
@@ -3280,6 +3287,10 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
             return;
           } else if (errMsg.includes('already') || errMsg.includes('enabled') || errMsg.includes('ALREADY')) {
             log(`${api.displayName} already enabled`);
+            if (await checkApiStatus(api.name, enableToken)) {
+              log(`${api.displayName} is now active`);
+              continue;
+            }
           } else if (errMsg.includes('permission') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('403')) {
             log(`Permission denied enabling ${api.displayName} with current token, trying user token...`);
             if (enableToken !== gcpAccessToken && gcpAccessToken) {
@@ -3312,7 +3323,7 @@ const [discordBotAdded, setDiscordBotAdded] = useState(false);
       let activated = false;
       for (let i = 0; i < 10; i++) {
         await new Promise(r => setTimeout(r, 3000));
-        const active = await checkApiStatus(api.name);
+        const active = await checkApiStatus(api.name, enableToken);
         if (active) {
           log(`${api.displayName} is now active`);
           activated = true;

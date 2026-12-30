@@ -9,6 +9,7 @@ import {
   smWriteSecret,
   smReadSecret,
   fetchGoogleUserEmail,
+  isServiceUsageEnabled,
 } from '../framework/infra-setup/api';
 
 const ok = (status: number, body: unknown) =>
@@ -427,5 +428,22 @@ describe('fetchGoogleUserEmail', () => {
   it('returns empty string when the fetch itself rejects (network/CORS)', async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
     await expect(fetchGoogleUserEmail('tok')).resolves.toBe('');
+  });
+});
+
+describe('isServiceUsageEnabled', () => {
+  it('returns true for Service Usage v1 top-level state ENABLED (no config.state)', () => {
+    expect(isServiceUsageEnabled({ name: 'projects/p/services/compute.googleapis.com', state: 'ENABLED' })).toBe(true);
+  });
+
+  it('returns false for DISABLED, empty, null, undefined', () => {
+    expect(isServiceUsageEnabled({ state: 'DISABLED' })).toBe(false);
+    expect(isServiceUsageEnabled({})).toBe(false);
+    expect(isServiceUsageEnabled(null)).toBe(false);
+    expect(isServiceUsageEnabled(undefined)).toBe(false);
+  });
+
+  it('returns true for the fallback nested config.state shape', () => {
+    expect(isServiceUsageEnabled({ config: { state: 'ENABLED' } })).toBe(true);
   });
 });
