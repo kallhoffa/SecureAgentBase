@@ -363,6 +363,31 @@ describe('getStartupScript', () => {
       expect(script).toContain('already installed, skipping global install');
     });
 
+    it('retries and logs kimaki global install instead of swallowing failures', () => {
+      const script = getStartupScript(false);
+      expect(script).toContain('NPM_BIN=$(command -v npm || echo /usr/local/bin/npm)');
+      expect(script).toContain('for attempt in 1 2 3; do');
+      expect(script).toContain('kimaki@${KIMAKI_VERSION}" --no-audit --no-fund --prefer-offline');
+      expect(script).toContain('KIMAKI_INSTALL_LOG=/var/log/kimaki-install.log');
+      expect(script).not.toContain('npm install -g "kimaki@${KIMAKI_VERSION}" > /dev/null 2>&1');
+      expect(script).toContain('tail -n 15 "$KIMAKI_INSTALL_LOG" >&2');
+      expect(script).toContain('sleep $((attempt * 5))');
+      expect(script).toContain('rm -rf /usr/local/lib/node_modules/.kimaki-*');
+      expect(script).toContain('[ -x "$(command -v kimaki)" ]');
+    });
+
+    it('sets PATH in kimaki.service so /usr/local/bin binaries resolve', () => {
+      const script = getStartupScript(false);
+      expect(script).toContain('Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin');
+    });
+
+    it('gates the .provisioned marker on kimaki actually being installed', () => {
+      const script = getStartupScript(false);
+      expect(script).toContain('if [ -x "$KIMAKI_PATH" ] && command -v kimaki >/dev/null 2>&1; then');
+      expect(script).toMatch(/if \[ -x "\$KIMAKI_PATH" \] && command -v kimaki >\/dev\/null 2>&1; then\n\s*touch \/root\/\.kimaki\/\.provisioned\nelse/);
+      expect(script).toContain('skipping .provisioned marker so a reboot retries provisioning');
+    });
+
     it('falls back when KIMAKI_PATH is empty and verifies ExecStart', () => {
       const script = getStartupScript(false);
       expect(script).toContain('KIMAKI_PATH=$(command -v kimaki || true)');
