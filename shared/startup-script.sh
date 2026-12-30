@@ -5,6 +5,7 @@
 set +e
 export HOME=/root
 export DEBIAN_FRONTEND=noninteractive
+export PATH="/usr/local/bin:$PATH"
 # Fetch GitHub repo from metadata or use fallback
 GITHUB_REPO=$(curl -sf "http://metadata.google.internal/computeMetadata/v1/instance/attributes/github_repo" -H "Metadata-Flavor: Google")
 if [ -n "$GITHUB_REPO" ]; then
@@ -245,7 +246,31 @@ KIMAKI_VERSION="1.4.0"
 if command -v kimaki >/dev/null 2>&1; then
   echo "kimaki already installed, skipping global install"
 else
-  npm install -g "kimaki@${KIMAKI_VERSION}" > /dev/null 2>&1 || true
+  NPM_BIN=$(command -v npm || echo /usr/local/bin/npm)
+  KIMAKI_INSTALL_LOG=/var/log/kimaki-install.log
+  KIMAKI_INSTALLED=false
+  for attempt in 1 2 3; do
+    echo "=== kimaki install attempt ${attempt}/3 ===" >> "$KIMAKI_INSTALL_LOG"
+    "$NPM_BIN" install -g "kimaki@${KIMAKI_VERSION}" --no-audit --no-fund --prefer-offline >> "$KIMAKI_INSTALL_LOG" 2>&1
+    install_rc=$?
+    if command -v kimaki >/dev/null 2>&1 && [ -x "$(command -v kimaki)" ]; then
+      KIMAKI_INSTALLED=true
+      break
+    fi
+    if [ "$install_rc" -ne 0 ]; then
+      echo "WARNING: kimaki global install attempt ${attempt}/3 failed (exit ${install_rc})" >&2
+    else
+      echo "WARNING: kimaki global install attempt ${attempt}/3 exited 0 but kimaki is still missing" >&2
+    fi
+    tail -n 15 "$KIMAKI_INSTALL_LOG" >&2 || true
+    rm -rf /usr/local/lib/node_modules/.kimaki-* 2>/dev/null || true
+    if [ "$attempt" -lt 3 ]; then
+      sleep $((attempt * 5))
+    fi
+  done
+  if [ "$KIMAKI_INSTALLED" != "true" ]; then
+    echo "WARNING: kimaki failed to install after 3 attempts; skipping .provisioned so the next boot retries" >&2
+  fi
 fi
 
 # Clone the SecureAgentBase template repository into Kimaki's projects dir
@@ -565,6 +590,7 @@ Restart=on-failure
 RestartSec=10
 EnvironmentFile=/root/.kimaki/env
 Environment=NODE_ENV=production
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 [Install]
 WantedBy=multi-user.target
@@ -662,7 +688,13 @@ systemctl enable kimaki-register.service
 
 # Mark this VM as provisioned — GCP re-runs startup scripts on every boot,
 # and the top-of-script guard skips everything once this marker exists.
-touch /root/.kimaki/.provisioned
+# Only mark complete when kimaki actually exists; if the global install failed
+# after retries, leave the marker unset so the next boot can recover.
+if [ -x "$KIMAKI_PATH" ] && command -v kimaki >/dev/null 2>&1; then
+  touch /root/.kimaki/.provisioned
+else
+  echo "WARNING: kimaki is not installed; skipping .provisioned marker so a reboot retries provisioning" >&2
+fi
 
 # Final compact marker — this is the LAST output before kimaki-register starts
 # Non-sensitive status only — push result is kept (survives buffer overflow)
