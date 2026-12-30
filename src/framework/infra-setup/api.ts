@@ -140,6 +140,12 @@ export const withIamPropagationRetry = async <T>(
   throw lastError;
 };
 
+// Service Usage v1 responses put `state` at the top level
+// (e.g. { name, state: 'ENABLED' }); older/test fixtures may nest it in
+// `config.state`. Both shapes are accepted from one shared helper.
+export const isServiceUsageEnabled = (svc: any): boolean =>
+  (svc?.state || svc?.config?.state || '') === 'ENABLED';
+
 export type EnsureApiOptions = {
   attempts?: number;
   delayMs?: number;
@@ -160,20 +166,19 @@ export const ensureGcpApiEnabled = async (
   const sleep = opts?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const attempts = Math.max(1, opts?.attempts ?? 10);
   const delayMs = opts?.delayMs ?? 3000;
-  const stateOf = (svc: any) => svc?.state || svc?.config?.state || '';
   let lastReadError: unknown;
-  const readState = async (): Promise<string> => {
+  const readEnabled = async (): Promise<boolean> => {
     try {
       const svc = await gcpApiFetch(serviceUrl, token);
       lastReadError = undefined;
-      return stateOf(svc);
+      return isServiceUsageEnabled(svc);
     } catch (e) {
       lastReadError = e;
-      return '';
+      return false;
     }
   };
 
-  if ((await readState()) === 'ENABLED') {
+  if (await readEnabled()) {
     log?.(`API ${apiName} is already enabled.`);
     return;
   }
@@ -187,7 +192,7 @@ export const ensureGcpApiEnabled = async (
   }
 
   for (let i = 0; i < attempts; i++) {
-    if ((await readState()) === 'ENABLED') {
+    if (await readEnabled()) {
       log?.(`API ${apiName} is now enabled.`);
       return;
     }
